@@ -1,0 +1,85 @@
+# ==========================================
+# SIH26126 Project .gitignore
+# ==========================================
+
+# Python Environment & Bytecode
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js Frontend
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+.next/
+out/
+.vercel
+
+# Environment & Sensitive Credentials
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.pem
+*.key
+*.cert
+*.pfx
+
+# Large Datasets & Processed Masks (RUGD)
+# Note: Raw datasets and single-channel label masks (~7,436 PNGs) are excluded
+datasets/
+datasets/*
+processed/
+processed/*
+manifests/
+manifests/*
+*.tar
+*.tar.gz
+*.zip
+
+# Large Model Weights (>10 MB)
+outputs/models/*.pt
+outputs/models/*.pth
+outputs/models/*.onnx
+outputs/models/*.bin
+outputs/models/*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# Temporary Outputs, Job Artifacts & Generated Videos
+outputs/jobs/
+outputs/uploads/
+outputs/*.png
+outputs/*.mp4
+*.mp4
+*.avi
+*.mov
+*.csv.tmp
+
+# Logs and Runtime Files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Operating System & IDE Specific
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

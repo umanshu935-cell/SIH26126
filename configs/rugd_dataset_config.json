@@ -1,0 +1,81 @@
+{
+  "dataset_name": "RUGD: Rural Unstructured Ground Driving",
+  "provenance": {
+    "authors": "US Army Research Laboratory & Texas A&M University",
+    "description": "Benchmark dataset for autonomous navigation in off-road unstructured environments",
+    "license": "Academic and Research Use Only",
+    "total_sequences": 18,
+    "total_annotated_frames": 7436,
+    "resolution": {
+      "width": 688,
+      "height": 550
+    }
+  },
+  "sequence_splits": {
+    "train": {
+      "count": 4779,
+      "sequences": [
+        "park-2",
+        "trail",
+        "trail-10",
+        "trail-11",
+        "trail-12",
+        "trail-14",
+        "trail-15",
+        "trail-3",
+        "trail-4",
+        "trail-6",
+        "trail-9",
+        "village"
+      ]
+    },
+    "val": {
+      "count": 733,
+      "sequences": [
+        "park-8",
+        "trail-5"
+      ]
+    },
+    "test": {
+      "count": 1924,
+      "sequences": [
+        "creek",
+        "park-1",
+        "trail-7",
+        "trail-13"
+      ]
+    }
+  },
+  "num_classes": 25,
+  "classes": [
+    {"id": 0, "name": "void", "rgb": [0, 0, 0], "hex": "#000000", "tier": "ignored", "cost": 1.0},
+    {"id": 1, "name": "dirt", "rgb": [108, 64, 20], "hex": "#6C4014", "tier": "traversable", "cost": 0.0},
+    {"id": 2, "name": "sand", "rgb": [255, 229, 204], "hex": "#FFE5CC", "tier": "conditional", "cost": 0.4},
+    {"id": 3, "name": "grass", "rgb": [0, 102, 0], "hex": "#006600", "tier": "conditional", "cost": 0.4},
+    {"id": 4, "name": "tree", "rgb": [0, 255, 0], "hex": "#00FF00", "tier": "obstacle", "cost": 1.0},
+    {"id": 5, "name": "pole", "rgb": [0, 153, 153], "hex": "#009999", "tier": "obstacle", "cost": 1.0},
+    {"id": 6, "name": "water", "rgb": [0, 128, 255], "hex": "#0080FF", "tier": "obstacle", "cost": 1.0},
+    {"id": 7, "name": "sky", "rgb": [0, 0, 255], "hex": "#0000FF", "tier": "ignored", "cost": 1.0},
+    {"id": 8, "name": "vehicle", "rgb": [255, 255, 0], "hex": "#FFFF00", "tier": "obstacle", "cost": 1.0},
+    {"id": 9, "name": "container/object", "rgb": [255, 0, 127], "hex": "#FF007F", "tier": "obstacle", "cost": 1.0},
+    {"id": 10, "name": "asphalt", "rgb": [64, 64, 64], "hex": "#404040", "tier": "traversable", "cost": 0.0},
+    {"id": 11, "name": "gravel", "rgb": [255, 128, 0], "hex": "#FF8000", "tier": "conditional", "cost": 0.4},
+    {"id": 12, "name": "building", "rgb": [255, 0, 0], "hex": "#FF0000", "tier": "obstacle", "cost": 1.0},
+    {"id": 13, "name": "mulch", "rgb": [153, 76, 0], "hex": "#994C00", "tier": "conditional", "cost": 0.4},
+    {"id": 14, "name": "rock-bed", "rgb": [102, 102, 0], "hex": "#666600", "tier": "conditional", "cost": 0.4},
+    {"id": 15, "name": "log", "rgb": [102, 0, 0], "hex": "#660000", "tier": "obstacle", "cost": 1.0},
+    {"id": 16, "name": "bicycle", "rgb": [0, 255, 128], "hex": "#00FF80", "tier": "obstacle", "cost": 1.0},
+    {"id": 17, "name": "person", "rgb": [204, 153, 255], "hex": "#CC99FF", "tier": "obstacle", "cost": 1.0},
+    {"id": 18, "name": "fence", "rgb": [102, 0, 204], "hex": "#6600CC", "tier": "obstacle", "cost": 1.0},
+    {"id": 19, "name": "bush", "rgb": [255, 153, 204], "hex": "#FF99CC", "tier": "obstacle", "cost": 1.0},
+    {"id": 20, "name": "sign", "rgb": [0, 102, 102], "hex": "#006666", "tier": "obstacle", "cost": 1.0},
+    {"id": 21, "name": "rock", "rgb": [153, 204, 255], "hex": "#99CCFF", "tier": "obstacle", "cost": 1.0},
+    {"id": 22, "name": "bridge", "rgb": [102, 255, 255], "hex": "#66FFFF", "tier": "conditional", "cost": 0.4},
+    {"id": 23, "name": "concrete", "rgb": [101, 101, 11], "hex": "#65650B", "tier": "traversable", "cost": 0.0},
+    {"id": 24, "name": "picnic-table", "rgb": [114, 85, 47], "hex": "#72552F", "tier": "obstacle", "cost": 1.0}
+  ],
+  "path_environment_variables": {
+    "RUGD_DATASET_ROOT": "Path to extracted RUGD dataset folder containing sequence subdirectories",
+    "RUGD_PROCESSED_ROOT": "Path to processed uint8 single-channel ground-truth label masks"
+  }
+}

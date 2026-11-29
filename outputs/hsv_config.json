@@ -1,0 +1,5 @@
+{
+    "hsv_lower": [105, 10, 75],
+    "hsv_upper": [160, 100, 255],
+    "roi_top_percent": 50
+}
