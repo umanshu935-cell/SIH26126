@@ -13,7 +13,12 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from src.config import MODEL_CHECKPOINT_PATH, MODEL_METRICS_PATH, MODEL_VAL_METRICS_PATH
+from src.config import (
+    MODEL_CHECKPOINT_PATH,
+    MODEL_METRICS_PATH,
+    MODEL_VAL_METRICS_PATH,
+    TRAVERSABILITY_PROB_THRESHOLD,
+)
 from src.dataset.rugd_dataset import NUM_CLASSES, RUGD_CLASSES, RUGDDataset
 from src.models.segmentation_module import SegmentationInference
 
@@ -74,7 +79,9 @@ class RUGDEvaluator:
             with torch.no_grad():
                 output = self.inferencer.model(images)
                 logits = output["out"] if isinstance(output, dict) else output
+                probs = torch.softmax(logits, dim=1)
                 preds = torch.argmax(logits, dim=1).cpu().numpy().flatten()
+                trav_prob = (probs[:, 1] + probs[:, 10] + probs[:, 23]).cpu().numpy().flatten()
             dt_ms = (time.perf_counter() - t0) * 1000.0
             latencies_ms.append(dt_ms)
 
@@ -86,9 +93,9 @@ class RUGDEvaluator:
                 1,
             )
 
-            # Binary traversability accumulation
+            # Binary traversability accumulation (threshold tuned on validation split only)
             gt_trav = (targets == 1) | (targets == 10) | (targets == 23)
-            pred_trav = (preds == 1) | (preds == 10) | (preds == 23)
+            pred_trav = trav_prob >= TRAVERSABILITY_PROB_THRESHOLD
             bin_tp += int((pred_trav & gt_trav).sum())
             bin_fp += int((pred_trav & (~gt_trav)).sum())
             bin_fn += int(((~pred_trav) & gt_trav).sum())
@@ -169,6 +176,7 @@ class RUGDEvaluator:
             },
             "binary_traversability": {
                 "task": "Binary Traversable Ground (Dirt, Asphalt, Concrete)",
+                "threshold": TRAVERSABILITY_PROB_THRESHOLD,
                 "iou": round(bin_iou, 4),
                 "precision": round(bin_prec, 4),
                 "recall": round(bin_rec, 4),

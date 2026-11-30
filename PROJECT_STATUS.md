@@ -11,16 +11,18 @@
 |---|---|
 | Path | `outputs/models/best_model.pt` (excluded from GitHub via `.gitignore`) |
 | Architecture | LRASPP MobileNetV3-Large |
-| SHA256 | `f530a7a0e0eb3186b8dfc0914ae185ca721231329e5f622bce4e537812b26081` |
+| SHA256 | `854945a03665bed154a11edbf737c8a8d46c0bdbe658a871465bb3b0cd9bde8b` |
 | Size | 37.21 MB |
-| Training Epochs | 3 (400-sample subset; CPU-constrained baseline) |
-| Validation mIoU (training subset) | 22.22% |
+| Training Split & Epochs | Full 4,779-image train split, 3 epochs (`4,712.7s` / ~78.5 min on CPU) |
+| Class-Imbalance Handling | ENet log-inverse class weights $w_c = 1 / \ln(1.02 + p_c)$ computed from train split only |
+| Validation mIoU (733 images) | 35.86% |
+| Validation Binary Threshold | `tau = 0.60` (selected on validation split only; never tuned on test) |
 | Integrity Verification | Cryptographic SHA256 verified on load and after remote download |
 | Failure Mode | Raises `FileNotFoundError` / `RuntimeError` explicitly when weights missing or tampered |
 
 ---
 
-## Verified Benchmark Metrics (Freshly Regenerated)
+## Verified Benchmark Metrics (Frozen Model, `tau = 0.60`)
 
 ### 1. Apples-to-Apples Binary Traversability Comparison (Validation Split, 733 images)
 
@@ -29,31 +31,33 @@ Target: Binary Traversable Ground (`Dirt`, `Asphalt`, `Concrete`) vs. non-traver
 | Metric | HSV Baseline (`outputs/baseline_val_metrics.json`) | AI Segmentation (`outputs/model_val_binary_metrics.json`) |
 |---|---|---|
 | Samples Evaluated | 733 | 733 |
-| Binary IoU | **17.47%** | **15.34%** |
-| Precision | 24.15% | **91.04%** |
-| Recall | **38.71%** | 15.57% |
-| F1-Score | **29.74%** | 26.60% |
-| Mean Latency | **2.06 ms (485.0 FPS)** | 71.25 ms (14.0 FPS) |
+| Binary IoU | 17.47% | **86.94%** |
+| Precision | 24.15% | **97.73%** |
+| Recall | 38.71% | **88.73%** |
+| F1-Score | 29.74% | **93.02%** |
+| Mean Latency | **2.06 ms (485.0 FPS)** | 81.04 ms (12.3 FPS) |
 
-### 2. 25-Class Semantic Segmentation (Complete Isolated Test Split, 1,924 images)
+### 2. Frozen Isolated Test Split Evaluation (1,924 images)
 
 Source: `outputs/model_test_metrics.json` (sequences: `creek`, `park-1`, `trail-7`, `trail-13`).
 
 | Metric | Value |
 |---|---|
 | Samples Evaluated | 1,924 |
-| Mean IoU (mIoU) | **17.47%** |
-| Overall Pixel Accuracy | **66.89%** |
-| Macro Precision | **27.29%** |
-| Macro Recall | **24.62%** |
-| Macro F1-Score | **23.41%** |
-| Binary Path IoU (test split) | 28.91% |
-| Mean Inference Latency | 81.45 ms (12.3 FPS) |
+| Mean IoU (mIoU, 25-class) | **28.37%** |
+| Overall Pixel Accuracy | **71.18%** |
+| Macro Precision | **38.41%** |
+| Macro Recall | **46.13%** |
+| Macro F1-Score | **37.61%** |
+| Binary Path IoU (`tau = 0.60`) | **64.56%** |
+| Binary Precision / Recall / F1 | **81.27%** / **75.85%** / **78.47%** |
+| Mean Inference Latency | 85.86 ms (11.6 FPS) |
 
 ---
 
 ## Completed Hardening & Fixes
 
+- **Full-Split Class-Weighted Training**: Retrained LRASPP MobileNetV3-Large on all 4,779 training images with ENet log-inverse class weights, raising validation binary recall from 15.57% to 88.73% (`tau = 0.60`) and test mIoU from 17.47% to 28.37%.
 - **Genuine-Only Video Testing**: Removed all synthetic video and camera-frame test fixtures (`test_live_video_job.py`, `test_api.py`). Video end-to-end tests explicitly skip unless `GENUINE_TEST_VIDEO_PATH` points to a genuine recorded outdoor video.
 - **Sample-Path Whitelisting**: `sample_path` in `/api/v1/jobs/image` is strictly whitelisted against resolved paths in `PROCESSED_MANIFEST_PATH` / `SPLIT_MANIFEST_PATH` and blocks `..` traversal (HTTP 403).
 - **Restricted Static Serving**: Static file serving is mounted exclusively at `/static/jobs` (`JOBS_DIR`), never exposing `outputs/models`, `jobs.db`, or raw `outputs/`.
@@ -70,7 +74,6 @@ Source: `outputs/model_test_metrics.json` (sequences: `creek`, `park-1`, `trail-
 
 | Limitation | Description |
 |---|---|
-| CPU-Limited Training | Host has no CUDA GPU (`CUDA: False`, 6 CPU threads). One full epoch on 4,779 train + 733 val images takes ~20–25 min on CPU, so extended 20–50 epoch training was not run locally; checkpoint remains the 3-epoch/400-sample baseline. |
-| Low Recall on Rare Ground Classes | Binary recall on `val` is 15.57% (with 91.04% precision), reflecting under-prediction of rare ground classes in the 3-epoch baseline. |
+| CPU-Only Host & No Cloud CLIs | Host has no CUDA GPU (`CUDA: False`, 6 CPU threads) and no `vercel`/`render`/`docker`/`gh` CLIs or cloud credentials installed; remote deployment must be triggered from an authenticated environment. |
 | No Genuine Recorded Video Fixture in Repo | Live video end-to-end tests skip when `GENUINE_TEST_VIDEO_PATH` is unset. |
-| 2D Image-Space Navigation Only | No metric depth, GPS, or physical vehicle actuation. |
+| 2D Image-Space Navigation Only | No metric depth, LiDAR, GPS, or physical vehicle actuation. |

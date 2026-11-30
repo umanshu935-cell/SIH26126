@@ -88,18 +88,18 @@ Dataset: **RUGD (Rural Unstructured Ground Driving)**
 > All metrics are computed from actual model inference on authentic RUGD images using dataset-level confusion matrix accumulation. Binary traversability and 25-class segmentation are **different tasks** and are reported separately — their IoU values are not directly comparable.
 
 ### 4.1 Binary Traversability Comparison (Apples-to-Apples)
-Both systems evaluated on the **same RUGD validation split (733 images)** detecting the same binary target: traversable ground (`Dirt`, `Asphalt`, `Concrete`) vs. non-traversable.
+Both systems evaluated on the **same RUGD validation split (733 images)** detecting the same binary target: traversable ground (`Dirt`, `Asphalt`, `Concrete`) vs. non-traversable. The AI model uses a validation-tuned probability threshold (`tau = 0.60`) on summed traversable ground probabilities.
 
 | Metric | Colour-Threshold Baseline (HSV + ROI) | AI Segmentation — Binary Ground (LRASPP) |
 |---|---|---|
-| **Task** | Binary traversable ground mask | Binary traversable ground (3 classes merged) |
+| **Task** | Binary traversable ground mask | Binary traversable ground (3 classes merged, `tau = 0.60`) |
 | **Evaluation Split** | Validation — 733 images (`outputs/baseline_val_metrics.json`) | Validation — 733 images (`outputs/model_val_binary_metrics.json`) |
-| **Binary IoU** | **17.47%** | **15.34%** |
-| **Precision** | 24.15% | **91.04%** |
-| **Recall** | **38.71%** | 15.57% |
-| **F1-Score** | **29.74%** | 26.60% |
-| **CPU Latency** | **2.06 ms (485.0 FPS)** | 71.25 ms (14.0 FPS) |
-| **Failure Modes** | High false positives on grass shadows & foliage | Very high precision (91.04%), low recall (15.57%) due to 3-epoch/400-sample baseline under-predicting rare ground classes |
+| **Binary IoU** | 17.47% | **86.94%** |
+| **Precision** | 24.15% | **97.73%** |
+| **Recall** | 38.71% | **88.73%** |
+| **F1-Score** | 29.74% | **93.02%** |
+| **CPU Latency** | **2.06 ms (485.0 FPS)** | 81.04 ms (12.3 FPS) |
+| **Failure Modes** | High false positives on grass shadows & foliage | Occasional boundary misses on shaded dirt/concrete transitions |
 
 ### 4.2 25-Class Semantic Segmentation (AI Model — Separate Task)
 Evaluated on the **complete isolated test split (1,924 images from `creek`, `park-1`, `trail-7`, `trail-13`)** (`outputs/model_test_metrics.json`). This measures full 25-class understanding — a strictly harder task than binary traversability.
@@ -108,15 +108,16 @@ Evaluated on the **complete isolated test split (1,924 images from `creek`, `par
 |---|---|
 | **Task** | 25-class pixel-level semantic segmentation |
 | **Evaluation Split** | Test — complete 1,924 images (isolated sequences) |
-| **Mean IoU (mIoU)** | **17.47%** (25-class macro; 3-epoch baseline) |
-| **Overall Pixel Accuracy** | **66.89%** |
-| **Macro Precision** | **27.29%** |
-| **Macro Recall** | **24.62%** |
-| **Macro F1-Score** | **23.41%** |
-| **CPU Inference Latency** | 81.45 ms (12.3 FPS, real-time capable) |
+| **Mean IoU (mIoU)** | **28.37%** (25-class macro) |
+| **Overall Pixel Accuracy** | **71.18%** |
+| **Macro Precision** | **38.41%** |
+| **Macro Recall** | **46.13%** |
+| **Macro F1-Score** | **37.61%** |
+| **Binary Path IoU (Test, `tau = 0.60`)** | **64.56%** (Precision: 81.27%, Recall: 75.85%, F1: 78.47%) |
+| **CPU Inference Latency** | 85.86 ms (11.6 FPS, real-time capable) |
 
 > [!NOTE]
-> These metrics reflect a 3-epoch baseline trained on 400 samples (`CUDA: False`, 6 CPU threads). On CPU, 1 full epoch over all 4,779 training + 733 validation images takes ~20–25 minutes, making multi-epoch full-dataset training (~7–20 hours on CPU) impractical without GPU acceleration. Extended GPU training on the full 4,779-image train split (selecting checkpoints on the 733-image validation split only) is recommended to improve recall on underrepresented terrain classes.
+> Trained for 3 full epochs (`4,712.7s` / ~78.5 min on CPU, `CUDA: False`, 6 threads) across all **4,779 training images** using ENet log-inverse class weights ($w_c = 1 / \ln(1.02 + p_c)$) computed from the training split only, with checkpoint selection and binary threshold tuning ($\tau = 0.60$) performed strictly on the **733-image validation split**. Test data was never used for training, threshold tuning, or model selection.
 
 ---
 

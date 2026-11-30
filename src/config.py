@@ -35,9 +35,10 @@ MODEL_CHECKPOINT_PATH: Path = Path(
 # Expected SHA256 checksum of the trained best_model.pt checkpoint
 MODEL_EXPECTED_SHA256: str = os.environ.get(
     "MODEL_EXPECTED_SHA256",
-    "f530a7a0e0eb3186b8dfc0914ae185ca721231329e5f622bce4e537812b26081",
+    "854945a03665bed154a11edbf737c8a8d46c0bdbe658a871465bb3b0cd9bde8b",
 )
 MODEL_WEIGHTS_URL: str = os.environ.get("MODEL_WEIGHTS_URL", "")
+TRAVERSABILITY_PROB_THRESHOLD: float = float(os.environ.get("TRAVERSABILITY_PROB_THRESHOLD", "0.60"))
 
 # Metrics & Configuration Reports
 HSV_CONFIG_PATH: Path = Path(os.environ.get("HSV_CONFIG_PATH", OUTPUTS_DIR / "hsv_config.json"))
