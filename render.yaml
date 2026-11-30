@@ -11,5 +11,7 @@ services:
         value: 854945a03665bed154a11edbf737c8a8d46c0bdbe658a871465bb3b0cd9bde8b
       - key: MODEL_WEIGHTS_URL
         sync: false
+      - key: TRAVERSABILITY_PROB_THRESHOLD
+        value: "0.60"
       - key: CORS_ORIGINS
         sync: false
