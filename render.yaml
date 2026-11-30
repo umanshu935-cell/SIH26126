@@ -2,7 +2,7 @@ services:
   - type: web
     name: sih26126-navigation-api
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /api/v1/health
     envVars:
       - key: PROJECT_ROOT
