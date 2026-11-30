@@ -1,9 +1,9 @@
 {
   "dataset_name": "RUGD: Rural Unstructured Ground Driving",
   "provenance": {
-    "authors": "US Army Research Laboratory & Texas A&M University",
+    "authors": "Wigness et al. (IEEE/RSJ IROS 2019)",
     "description": "Benchmark dataset for autonomous navigation in off-road unstructured environments",
-    "license": "Academic and Research Use Only",
+    "terms_reference": "See http://rugd.vision for official dataset terms of use",
     "total_sequences": 18,
     "total_annotated_frames": 7436,
     "resolution": {

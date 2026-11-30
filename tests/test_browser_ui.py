@@ -1,10 +1,12 @@
 """Automated End-to-End Playwright Browser Integration Test for Next.js Web App."""
 
+import os
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-OUTPUTS_DIR = Path(r"C:\SIH26126\outputs")
+from src.config import OUTPUTS_DIR
+
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -88,26 +90,23 @@ def test_full_web_application():
         video_tab.click()
         time.sleep(1)
 
-        # Click Start Video Navigation Job (max 30 frames for fast test)
-        # Set slider to 30
-        slider = page.locator("input[type='range']")
-        slider.fill("30")
-        time.sleep(0.5)
-
         start_vid_btn = page.locator("button:has-text('Start Video Navigation Job')")
-        start_vid_btn.click()
-        print("Started Video Navigation Job. Waiting for processing...")
-
-        # Wait for Job Status: completed
-        page.wait_for_selector("text=completed", timeout=30000)
-        print("Video job finished with status: completed!")
-
-        # Verify download buttons exist
-        dl_vid = page.locator("a:has-text('Download Annotated MP4 Video')")
-        dl_csv = page.locator("a:has-text('Download Telemetry CSV')")
-        assert dl_vid.is_visible()
-        assert dl_csv.is_visible()
-        print("Video and CSV download buttons verified.")
+        genuine_video = os.environ.get("GENUINE_TEST_VIDEO_PATH", "").strip()
+        if genuine_video and Path(genuine_video).is_file():
+            slider = page.locator("input[type='range']")
+            slider.fill("30")
+            page.locator("input[type='file']").set_input_files(genuine_video)
+            start_vid_btn.click()
+            print("Started genuine Video Navigation Job. Waiting for processing...")
+            page.wait_for_selector("text=completed", timeout=60000)
+            dl_vid = page.locator("a:has-text('Download Annotated MP4 Video')")
+            dl_csv = page.locator("a:has-text('Download Telemetry CSV')")
+            assert dl_vid.is_visible()
+            assert dl_csv.is_visible()
+        else:
+            # Verify genuine video is required (Start button disabled when no file selected)
+            assert start_vid_btn.is_disabled(), "Start Video button must be disabled without a genuine file"
+            print("Verified Tab 2 requires genuine uploaded video (live video job skipped: GENUINE_TEST_VIDEO_PATH not set).")
 
         vid_screenshot = OUTPUTS_DIR / "browser_test_video.png"
         page.screenshot(path=str(vid_screenshot))
@@ -146,8 +145,8 @@ def test_full_web_application():
         assert "tier 2: conditional" in policy_content_lower
         assert "tier 3: obstacle" in policy_content_lower
         assert "tier 4: ignored" in policy_content_lower
-        assert "us army research laboratory" in policy_content_lower or "arl" in policy_content_lower or "rugd" in policy_content_lower
-        print("Policy tiers, constraints, and RUGD licensing verified.")
+        assert "wigness" in policy_content_lower or "rugd" in policy_content_lower
+        print("Policy tiers, constraints, and RUGD citation verified.")
 
         policy_screenshot = OUTPUTS_DIR / "browser_test_policy.png"
         page.screenshot(path=str(policy_screenshot))

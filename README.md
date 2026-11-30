@@ -3,7 +3,7 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-green.svg)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4-black.svg)](https://nextjs.org/)
-[![License: Academic Research](https://img.shields.io/badge/License-Academic%20Research-yellow.svg)](#dataset-provenance--licensing)
+[![RUGD Citation: IROS 2019](https://img.shields.io/badge/Dataset-RUGD%20(IROS%202019)-yellow.svg)](#8-dataset-provenance--terms)
 
 An end-to-end, production-grade autonomous vision navigation and environment understanding system developed for the Smart India Hackathon problem statement **SIH26126**.
 
@@ -88,35 +88,35 @@ Dataset: **RUGD (Rural Unstructured Ground Driving)**
 > All metrics are computed from actual model inference on authentic RUGD images using dataset-level confusion matrix accumulation. Binary traversability and 25-class segmentation are **different tasks** and are reported separately — their IoU values are not directly comparable.
 
 ### 4.1 Binary Traversability Comparison (Apples-to-Apples)
-Both systems evaluated on the **same RUGD validation split (733 images)** detecting the same binary target: traversable ground (Dirt, Asphalt, Concrete) vs. non-traversable.
+Both systems evaluated on the **same RUGD validation split (733 images)** detecting the same binary target: traversable ground (`Dirt`, `Asphalt`, `Concrete`) vs. non-traversable.
 
 | Metric | Colour-Threshold Baseline (HSV + ROI) | AI Segmentation — Binary Ground (LRASPP) |
 |---|---|---|
 | **Task** | Binary traversable ground mask | Binary traversable ground (3 classes merged) |
-| **Evaluation Split** | Validation — 733 images | Validation — 733 images |
-| **Binary IoU** | **17.47%** | See `outputs/model_test_metrics.json` → `binary_traversability.iou` |
-| **Precision** | 24.15% | See `binary_traversability.precision` |
-| **Recall** | 38.71% | See `binary_traversability.recall` |
-| **F1-Score** | 29.74% | See `binary_traversability.f1_score` |
-| **CPU Latency** | 2.06 ms (485 FPS) | — |
-| **Failure Modes** | High false positives on grass shadows & foliage | Context-aware semantic masking |
+| **Evaluation Split** | Validation — 733 images (`outputs/baseline_val_metrics.json`) | Validation — 733 images (`outputs/model_val_binary_metrics.json`) |
+| **Binary IoU** | **17.47%** | **15.34%** |
+| **Precision** | 24.15% | **91.04%** |
+| **Recall** | **38.71%** | 15.57% |
+| **F1-Score** | **29.74%** | 26.60% |
+| **CPU Latency** | **2.06 ms (485.0 FPS)** | 71.25 ms (14.0 FPS) |
+| **Failure Modes** | High false positives on grass shadows & foliage | Very high precision (91.04%), low recall (15.57%) due to 3-epoch/400-sample baseline under-predicting rare ground classes |
 
 ### 4.2 25-Class Semantic Segmentation (AI Model — Separate Task)
-Evaluated on the **isolated test split (100 samples from creek, park-1, trail-7, trail-13)**. This measures full 25-class understanding — a strictly harder task than binary traversability.
+Evaluated on the **complete isolated test split (1,924 images from `creek`, `park-1`, `trail-7`, `trail-13`)** (`outputs/model_test_metrics.json`). This measures full 25-class understanding — a strictly harder task than binary traversability.
 
 | Metric | AI Semantic Segmentation (LRASPP MobileNetV3-Large) |
 |---|---|
 | **Task** | 25-class pixel-level semantic segmentation |
-| **Evaluation Split** | Test — 100 samples (isolated sequences) |
-| **Mean IoU (mIoU)** | **10.45%** (25-class macro; 3-epoch baseline) |
-| **Overall Pixel Accuracy** | **39.05%** |
-| **Macro Precision** | **11.21%** |
-| **Macro Recall** | **16.97%** |
-| **Macro F1-Score** | **12.70%** |
-| **CPU Inference Latency** | 100.10 ms (10.0 FPS, real-time capable) |
+| **Evaluation Split** | Test — complete 1,924 images (isolated sequences) |
+| **Mean IoU (mIoU)** | **17.47%** (25-class macro; 3-epoch baseline) |
+| **Overall Pixel Accuracy** | **66.89%** |
+| **Macro Precision** | **27.29%** |
+| **Macro Recall** | **24.62%** |
+| **Macro F1-Score** | **23.41%** |
+| **CPU Inference Latency** | 81.45 ms (12.3 FPS, real-time capable) |
 
 > [!NOTE]
-> Current mIoU of 10.45% reflects a 3-epoch baseline trained on 400 samples due to compute constraints. With full training data (4,779 images) and extended epochs, significantly higher mIoU is expected. The model already demonstrates meaningful semantic separation (39.05% pixel accuracy) and real-time CPU inference.
+> These metrics reflect a 3-epoch baseline trained on 400 samples (`CUDA: False`, 6 CPU threads). On CPU, 1 full epoch over all 4,779 training + 733 validation images takes ~20–25 minutes, making multi-epoch full-dataset training (~7–20 hours on CPU) impractical without GPU acceleration. Extended GPU training on the full 4,779-image train split (selecting checkpoints on the 733-image validation split only) is recommended to improve recall on underrepresented terrain classes.
 
 ---
 

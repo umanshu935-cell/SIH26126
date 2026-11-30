@@ -34,14 +34,14 @@ Develop an RGB-camera-based vision autonomous navigation system capable of under
 - FR-3.5: Apply temporal exponential smoothing across consecutive video frames.
 
 ### FR-4: Image Analysis API
-- FR-4.1: Accept uploaded images (PNG, JPG, JPEG, BMP, WEBP) up to 10 MB.
-- FR-4.2: Accept authenticated RUGD sample images by file path.
+- FR-4.1: Accept uploaded images (PNG, JPG, JPEG) up to 15 MB, enforcing size limits while streaming.
+- FR-4.2: Accept authenticated RUGD sample images strictly whitelisted in the approved RUGD manifest.
 - FR-4.3: Return 6 visual telemetry layers as base64 data URIs: original image, segmentation mask, semantic overlay, traversability map, obstacle map, HUD overlay.
-- FR-4.4: Validate file extension and size; reject disallowed types with HTTP 400.
+- FR-4.4: Validate file extension and size; reject disallowed types with HTTP 400 and oversized payloads with HTTP 413.
 - FR-4.5: Return structured JSON with navigation state, steering angle, waypoints, corridor metrics, and class distribution.
 
 ### FR-5: Video Processing API
-- FR-5.1: Accept a genuine uploaded video file (MP4, AVI, MOV) only — no synthetic generation.
+- FR-5.1: Accept a genuine uploaded video file (MP4, AVI, MOV, MKV) up to 100 MB only — no synthetic generation.
 - FR-5.2: Process video asynchronously in a background thread pool.
 - FR-5.3: Track job progress with a persistent SQLite-backed job store.
 - FR-5.4: Output an annotated HUD video (MP4) and a frame-by-frame telemetry CSV.

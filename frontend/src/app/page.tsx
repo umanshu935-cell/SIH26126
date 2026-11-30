@@ -31,27 +31,47 @@ import {
   NavigationState
 } from "@/types/navigation";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "");
+const IS_API_CONFIGURED = Boolean(API_BASE);
+const MAX_IMAGE_SIZE_MB = 15;
+const MAX_VIDEO_SIZE_MB = 100;
+
+interface SystemHealth {
+  hardware?: {
+    cpu_cores?: number;
+  };
+  model?: {
+    weights_loaded?: boolean;
+    integrity_verified?: boolean;
+  };
+}
+
+type LayerKey =
+  | "hud_overlay"
+  | "original_image"
+  | "segmentation_mask"
+  | "segmentation_overlay"
+  | "traversability_map"
+  | "obstacle_map";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<"image" | "video" | "benchmark" | "policy">("image");
-  const [systemHealth, setSystemHealth] = useState<any>(null);
+  const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null);
   const [samples, setSamples] = useState<SampleImage[]>([]);
 
   // Image Analysis State
   const [selectedSample, setSelectedSample] = useState<SampleImage | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [activeLayer, setActiveLayer] = useState<
-    "hud_overlay" | "original_image" | "segmentation_mask" | "segmentation_overlay" | "traversability_map" | "obstacle_map"
-  >("hud_overlay");
+  const [activeLayer, setActiveLayer] = useState<LayerKey>("hud_overlay");
   const [imageResult, setImageResult] = useState<ImageJobResponse | null>(null);
   const [isAnalyzingImage, setIsAnalyzingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
 
   // Video Analysis State
   const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [useSampleVideo, setUseSampleVideo] = useState(true);
   const [maxFrames, setMaxFrames] = useState(100);
   const [videoJob, setVideoJob] = useState<VideoJobStatus | null>(null);
   const [isProcessingVideo, setIsProcessingVideo] = useState(false);
@@ -62,63 +82,64 @@ export default function Home() {
   const [benchmarkData, setBenchmarkData] = useState<BenchmarkMetrics | null>(null);
   const [isLoadingBenchmark, setIsLoadingBenchmark] = useState(false);
 
-  // Fetch initial health and samples
+  // Fetch initial health, samples, and benchmark
   useEffect(() => {
-    fetchHealth();
-    fetchSamples();
-    fetchBenchmark();
+    if (!IS_API_CONFIGURED) return;
+    let cancelled = false;
+
+    const loadInitial = async () => {
+      try {
+        const [healthRes, samplesRes, benchRes] = await Promise.all([
+          fetch(`${API_BASE}/api/v1/health`).catch(() => null),
+          fetch(`${API_BASE}/api/v1/samples`).catch(() => null),
+          fetch(`${API_BASE}/api/v1/benchmark/summary`).catch(() => null),
+        ]);
+
+        if (cancelled) return;
+
+        if (healthRes?.ok) {
+          setSystemHealth(await healthRes.json());
+        }
+        if (samplesRes?.ok) {
+          const data = await samplesRes.json();
+          setSamples(data.samples || []);
+          if (data.samples && data.samples.length > 0) {
+            setSelectedSample(data.samples[0]);
+          }
+        }
+        if (benchRes?.ok) {
+          setBenchmarkData(await benchRes.json());
+        }
+      } catch (err) {
+        console.warn("Initial API fetch error:", err);
+      } finally {
+        if (!cancelled) {
+          setIsLoadingBenchmark(false);
+        }
+      }
+    };
+
+    void loadInitial();
 
     return () => {
+      cancelled = true;
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     };
   }, []);
-
-  const fetchHealth = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/health`);
-      if (res.ok) {
-        const data = await res.json();
-        setSystemHealth(data);
-      }
-    } catch (err) {
-      console.warn("Backend not reachable yet:", err);
-    }
-  };
-
-  const fetchSamples = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/samples`);
-      if (res.ok) {
-        const data = await res.json();
-        setSamples(data.samples || []);
-        if (data.samples && data.samples.length > 0) {
-          setSelectedSample(data.samples[0]);
-        }
-      }
-    } catch (err) {
-      console.warn("Could not fetch samples:", err);
-    }
-  };
-
-  const fetchBenchmark = async () => {
-    setIsLoadingBenchmark(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/benchmark/summary`);
-      if (res.ok) {
-        const data = await res.json();
-        setBenchmarkData(data);
-      }
-    } catch (err) {
-      console.warn("Could not fetch benchmark summary:", err);
-    } finally {
-      setIsLoadingBenchmark(false);
-    }
-  };
 
   // Image Upload & Analysis Handlers
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (![".png", ".jpg", ".jpeg"].includes(ext)) {
+        setImageError("Unsupported image format. Allowed: .png, .jpg, .jpeg");
+        return;
+      }
+      if (file.size > MAX_IMAGE_SIZE_MB * 1024 * 1024) {
+        setImageError(`Image exceeds maximum allowed size of ${MAX_IMAGE_SIZE_MB} MB.`);
+        return;
+      }
       setUploadedFile(file);
       setSelectedSample(null);
       setImageError(null);
@@ -160,8 +181,8 @@ export default function Home() {
 
       const data: ImageJobResponse = await res.json();
       setImageResult(data);
-    } catch (err: any) {
-      setImageError(err.message || "Failed to process image.");
+    } catch (err: unknown) {
+      setImageError(err instanceof Error ? err.message : "Failed to process image.");
     } finally {
       setIsAnalyzingImage(false);
     }
@@ -213,8 +234,8 @@ export default function Home() {
           console.error("Polling error:", pollErr);
         }
       }, 1500);
-    } catch (err: any) {
-      setVideoError(err.message || "Failed to initiate video job.");
+    } catch (err: unknown) {
+      setVideoError(err instanceof Error ? err.message : "Failed to initiate video job.");
       setIsProcessingVideo(false);
     }
   };
@@ -353,6 +374,17 @@ export default function Home() {
 
       {/* Main Content Body */}
       <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
+        {!IS_API_CONFIGURED && (
+          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/40 rounded-xl text-xs text-red-300 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-red-200 mb-1">Backend API URL Not Configured</div>
+              <div>
+                Set the <code className="font-mono bg-neutral-900 px-1.5 py-0.5 rounded">NEXT_PUBLIC_API_URL</code> environment variable in your production deployment to connect to the FastAPI inference server.
+              </div>
+            </div>
+          </div>
+        )}
         {/* ================= TAB 1: LIVE IMAGE ANALYSIS ================= */}
         {activeTab === "image" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -393,11 +425,11 @@ export default function Home() {
                   Upload Custom Outdoor Image
                 </h3>
                 <label className="border-2 border-dashed border-neutral-800 hover:border-neutral-700 rounded-lg p-4 text-center cursor-pointer flex flex-col items-center justify-center transition-colors">
-                  <span className="text-xs text-neutral-400 mb-1">Click to select genuine photo (PNG / JPG)</span>
-                  <span className="text-[10px] text-neutral-500">Max size: 10MB</span>
+                  <span className="text-xs text-neutral-400 mb-1">Click to select genuine photo (PNG / JPG / JPEG)</span>
+                  <span className="text-[10px] text-neutral-500">Max size: {MAX_IMAGE_SIZE_MB} MB</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept=".png,.jpg,.jpeg"
                     onChange={handleFileUpload}
                     className="hidden"
                   />
@@ -465,17 +497,19 @@ export default function Home() {
             <div className="lg:col-span-8 space-y-4">
               {/* Layer Selection Buttons */}
               <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2 flex flex-wrap gap-1.5 text-xs">
-                {[
-                  { id: "hud_overlay", label: "Autonomous HUD" },
-                  { id: "original_image", label: "Raw RGB Input" },
-                  { id: "segmentation_mask", label: "25-Class Mask" },
-                  { id: "segmentation_overlay", label: "Semantic Overlay" },
-                  { id: "traversability_map", label: "Traversability Map" },
-                  { id: "obstacle_map", label: "Obstacle Contours" },
-                ].map((l) => (
+                {(
+                  [
+                    { id: "hud_overlay", label: "Autonomous HUD" },
+                    { id: "original_image", label: "Raw RGB Input" },
+                    { id: "segmentation_mask", label: "25-Class Mask" },
+                    { id: "segmentation_overlay", label: "Semantic Overlay" },
+                    { id: "traversability_map", label: "Traversability Map" },
+                    { id: "obstacle_map", label: "Obstacle Contours" },
+                  ] as { id: LayerKey; label: string }[]
+                ).map((l) => (
                   <button
                     key={l.id}
-                    onClick={() => setActiveLayer(l.id as any)}
+                    onClick={() => setActiveLayer(l.id)}
                     className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                       activeLayer === l.id
                         ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
@@ -506,7 +540,7 @@ export default function Home() {
                     <Layers className="w-12 h-12 mx-auto mb-3 opacity-30 text-emerald-400" />
                     <p className="text-sm font-medium text-neutral-400">No Image Analysis Active</p>
                     <p className="text-xs text-neutral-500 mt-1">
-                      Pick an authentic RUGD test sample or upload a photo and click "Analyze Navigation Scene".
+                      Pick an authentic RUGD test sample or upload a photo and click &ldquo;Analyze Navigation Scene&rdquo;.
                     </p>
                   </div>
                 )}
@@ -643,13 +677,27 @@ export default function Home() {
                   Upload Genuine Outdoor Video
                 </p>
                 <p className="text-[11px] text-neutral-500 mb-3">
-                  Provide authentic MP4 or AVI footage recorded in an outdoor environment. Synthetic or generated video files are not supported.
+                  Provide authentic MP4, AVI, MOV, or MKV footage recorded in an outdoor environment. Synthetic or generated video files are not supported.
                 </p>
                 <input
                   type="file"
-                  accept="video/mp4,video/avi,video/mov"
+                  accept=".mp4,.avi,.mov,.mkv"
                   onChange={(e) => {
-                    setVideoFile(e.target.files?.[0] || null);
+                    const selected = e.target.files?.[0] || null;
+                    if (selected) {
+                      const ext = selected.name.slice(selected.name.lastIndexOf(".")).toLowerCase();
+                      if (![".mp4", ".avi", ".mov", ".mkv"].includes(ext)) {
+                        setVideoError("Unsupported video format. Allowed: .mp4, .avi, .mov, .mkv");
+                        setVideoFile(null);
+                        return;
+                      }
+                      if (selected.size > MAX_VIDEO_SIZE_MB * 1024 * 1024) {
+                        setVideoError(`Video exceeds maximum allowed size of ${MAX_VIDEO_SIZE_MB} MB.`);
+                        setVideoFile(null);
+                        return;
+                      }
+                    }
+                    setVideoFile(selected);
                     setVideoError(null);
                   }}
                   className="block w-full text-xs text-neutral-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-neutral-800 file:text-white hover:file:bg-neutral-700 cursor-pointer"
@@ -657,7 +705,7 @@ export default function Home() {
                 {videoFile ? (
                   <p className="text-xs text-sky-400 font-mono mt-2">✓ Selected: {videoFile.name} ({(videoFile.size / (1024 * 1024)).toFixed(1)} MB)</p>
                 ) : (
-                  <p className="text-[11px] text-neutral-500 mt-2">No file selected. Max size: 500 MB.</p>
+                  <p className="text-[11px] text-neutral-500 mt-2">No file selected. Allowed: .mp4, .avi, .mov, .mkv (Max size: {MAX_VIDEO_SIZE_MB} MB).</p>
                 )}
               </div>
 
@@ -870,6 +918,52 @@ export default function Home() {
                 </div>
               </div>
 
+              {/* Apples-to-Apples Binary Traversability Comparison (Validation Split, 733 images) */}
+              {benchmarkData?.binary_traversability_comparison && (
+                <div className="mt-6 bg-neutral-950 border border-neutral-800 rounded-xl p-4">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-neutral-300 mb-1">
+                    Apples-to-Apples Binary Traversability Comparison ({benchmarkData.binary_traversability_comparison.split ?? "validation"})
+                  </h4>
+                  <p className="text-[11px] text-neutral-500 mb-3">
+                    Both models evaluated on the same {benchmarkData.binary_traversability_comparison.baseline_samples ?? "733"}-image validation split for binary traversable ground (Dirt, Asphalt, Concrete).
+                  </p>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+                    <div className="bg-neutral-900 p-3 rounded-lg border border-neutral-800">
+                      <div className="text-[10px] text-neutral-500">HSV Binary IoU</div>
+                      <div className="font-bold text-neutral-200">
+                        {benchmarkData.binary_traversability_comparison.baseline_iou != null
+                          ? (benchmarkData.binary_traversability_comparison.baseline_iou * 100).toFixed(2) + "%"
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="bg-neutral-900 p-3 rounded-lg border border-emerald-500/30">
+                      <div className="text-[10px] text-emerald-400">AI Binary IoU</div>
+                      <div className="font-bold text-emerald-300">
+                        {benchmarkData.binary_traversability_comparison.ai_traversability_iou != null
+                          ? (benchmarkData.binary_traversability_comparison.ai_traversability_iou * 100).toFixed(2) + "%"
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="bg-neutral-900 p-3 rounded-lg border border-neutral-800">
+                      <div className="text-[10px] text-neutral-500">HSV Binary F1</div>
+                      <div className="font-bold text-neutral-200">
+                        {benchmarkData.binary_traversability_comparison.baseline_f1 != null
+                          ? (benchmarkData.binary_traversability_comparison.baseline_f1 * 100).toFixed(2) + "%"
+                          : "N/A"}
+                      </div>
+                    </div>
+                    <div className="bg-neutral-900 p-3 rounded-lg border border-emerald-500/30">
+                      <div className="text-[10px] text-emerald-400">AI Binary F1</div>
+                      <div className="font-bold text-emerald-300">
+                        {benchmarkData.binary_traversability_comparison.ai_traversability_f1 != null
+                          ? (benchmarkData.binary_traversability_comparison.ai_traversability_f1 * 100).toFixed(2) + "%"
+                          : "N/A"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Per Class Performance Table */}
               {benchmarkData?.per_class_metrics && (
                 <div className="mt-6">
@@ -1003,7 +1097,7 @@ export default function Home() {
                   <strong className="text-white">Authentic Dataset Integrity:</strong> Trained and benchmarked exclusively on genuine outdoor video and imagery from the RUGD dataset. No synthetic, AI-generated, or simulated images are used.
                 </p>
                 <p>
-                  <strong className="text-white">RUGD Dataset Provenance & Academic Research License:</strong> The RUGD dataset was published by the US Army Research Laboratory (ARL) and Texas A&M University (Wigness et al., IROS 2019) for academic research. Commercial redistribution is restricted.
+                  <strong className="text-white">RUGD Dataset Provenance:</strong> The RUGD dataset was published by Wigness et al. (IEEE/RSJ IROS 2019: &ldquo;A RUGD Dataset for Autonomous Navigation and Visual Perception in Unstructured Outdoor Environments&rdquo;). Refer to <span className="font-mono text-emerald-400">rugd.vision</span> for official access terms. Raw dataset files are not redistributed in this deployment.
                 </p>
               </div>
             </div>

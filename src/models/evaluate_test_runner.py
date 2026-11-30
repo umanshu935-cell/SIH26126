@@ -7,13 +7,21 @@ def main():
         model_path=MODEL_CHECKPOINT_PATH,
         architecture="lraspp",
     )
-    # Evaluate on 100 samples from the isolated test split
-    results = evaluator.evaluate_test_split(
+    # 1. Apples-to-apples binary traversability on full 733-image validation split
+    print("Running apples-to-apples validation evaluation (733 images)...")
+    evaluator.evaluate_val_binary_traversability(
         target_size=(288, 384),
-        max_samples=100,
         batch_size=1,
     )
-    print("Test split evaluation completed.")
+
+    # 2. Full 25-class evaluation on complete 1,924-image isolated test split
+    print("Running full isolated test split evaluation (1,924 images)...")
+    evaluator.evaluate_test_split(
+        target_size=(288, 384),
+        max_samples=None,
+        batch_size=1,
+    )
+    print("Validation and full test split evaluations completed.")
 
 
 if __name__ == "__main__":

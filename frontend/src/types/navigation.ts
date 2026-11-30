@@ -103,10 +103,20 @@ export interface BenchmarkMetrics {
     fps?: number | null;
   };
   binary_traversability_comparison?: {
+    task?: string;
+    split?: string;
+    baseline_samples?: number | null;
+    ai_samples?: number | null;
     baseline_iou?: number | null;
     ai_traversability_iou?: number | null;
+    baseline_precision?: number | null;
+    ai_traversability_precision?: number | null;
+    baseline_recall?: number | null;
+    ai_traversability_recall?: number | null;
     baseline_f1?: number | null;
     ai_traversability_f1?: number | null;
+    ai_latency_ms?: number | null;
+    ai_fps?: number | null;
   };
   per_class_metrics?: {
     class_id: number;

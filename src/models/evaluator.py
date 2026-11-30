@@ -13,13 +13,13 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from src.config import MODEL_CHECKPOINT_PATH, MODEL_METRICS_PATH
+from src.config import MODEL_CHECKPOINT_PATH, MODEL_METRICS_PATH, MODEL_VAL_METRICS_PATH
 from src.dataset.rugd_dataset import NUM_CLASSES, RUGD_CLASSES, RUGDDataset
 from src.models.segmentation_module import SegmentationInference
 
 
 class RUGDEvaluator:
-    """Evaluates a trained model against authentic ground truth test sequences."""
+    """Evaluates a trained model against authentic ground truth RUGD sequences."""
 
     def __init__(
         self,
@@ -37,17 +37,19 @@ class RUGDEvaluator:
             require_trained_weights=True,
         )
 
-    def evaluate_test_split(
+    def evaluate_split(
         self,
+        split: str = "test",
+        output_path: Optional[Union[str, Path]] = None,
         target_size: tuple = (288, 384),
         max_samples: Optional[int] = None,
         batch_size: int = 1,
     ) -> Dict:
-        test_ds = RUGDDataset(split="test", target_size=target_size, augment=False)
+        eval_ds = RUGDDataset(split=split, target_size=target_size, augment=False)
         if max_samples:
-            test_ds.samples = test_ds.samples.iloc[:max_samples].reset_index(drop=True)
+            eval_ds.samples = eval_ds.samples.iloc[:max_samples].reset_index(drop=True)
 
-        loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
+        loader = DataLoader(eval_ds, batch_size=batch_size, shuffle=False)
         num_classes = NUM_CLASSES
 
         # 25x25 Multi-Class Confusion Matrix
@@ -61,7 +63,7 @@ class RUGDEvaluator:
 
         latencies_ms = []
 
-        print(f"Evaluating model on {len(test_ds)} test split samples...")
+        print(f"Evaluating model on {len(eval_ds)} '{split}' split samples...")
         t_start = time.perf_counter()
 
         for idx, (images, masks, _) in enumerate(loader):
@@ -153,8 +155,8 @@ class RUGDEvaluator:
         )
 
         report = {
-            "evaluation_split": "test",
-            "samples_evaluated": len(test_ds),
+            "evaluation_split": split,
+            "samples_evaluated": len(eval_ds),
             "target_resolution": list(target_size),
             "multiclass_25_class": {
                 "mean_iou": round(mean_iou, 4),
@@ -189,12 +191,14 @@ class RUGDEvaluator:
         }
 
         # Save report
-        out_file = MODEL_METRICS_PATH
+        out_file = Path(output_path) if output_path else (
+            MODEL_VAL_METRICS_PATH if split == "val" else MODEL_METRICS_PATH
+        )
         out_file.parent.mkdir(parents=True, exist_ok=True)
         with open(out_file, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=4)
 
-        print(f"\n--- Segmentation Evaluation on Test Split ---")
+        print(f"\n--- Segmentation Evaluation on '{split}' Split ({len(eval_ds)} images) ---")
         print(f"Overall Accuracy:  {report['overall_pixel_accuracy']:.4f}")
         print(f"Mean IoU (mIoU):   {report['mean_iou']:.4f}")
         print(f"Macro Precision:   {report['macro_precision']:.4f}")
@@ -205,3 +209,31 @@ class RUGDEvaluator:
         print(f"Report saved to:   {out_file}")
 
         return report
+
+    def evaluate_test_split(
+        self,
+        target_size: tuple = (288, 384),
+        max_samples: Optional[int] = None,
+        batch_size: int = 1,
+    ) -> Dict:
+        return self.evaluate_split(
+            split="test",
+            output_path=MODEL_METRICS_PATH,
+            target_size=target_size,
+            max_samples=max_samples,
+            batch_size=batch_size,
+        )
+
+    def evaluate_val_binary_traversability(
+        self,
+        target_size: tuple = (288, 384),
+        batch_size: int = 1,
+    ) -> Dict:
+        """Evaluates on the full 733-image validation split for apples-to-apples HSV comparison."""
+        return self.evaluate_split(
+            split="val",
+            output_path=MODEL_VAL_METRICS_PATH,
+            target_size=target_size,
+            max_samples=None,
+            batch_size=batch_size,
+        )

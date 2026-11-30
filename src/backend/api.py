@@ -42,9 +42,11 @@ from src.config import (
     MODEL_CHECKPOINT_PATH,
     MODEL_EXPECTED_SHA256,
     MODEL_METRICS_PATH,
+    MODEL_VAL_METRICS_PATH,
     OUTPUTS_DIR,
     PROCESSED_MANIFEST_PATH,
     PROJECT_ROOT,
+    SPLIT_MANIFEST_PATH,
     UPLOADS_DIR,
 )
 from src.dataset.rugd_dataset import (
@@ -74,8 +76,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount outputs directory for static file downloads (annotated videos, CSV logs)
-app.mount("/static", StaticFiles(directory=str(OUTPUTS_DIR)), name="static")
+# Mount ONLY public job artifacts directory (never expose models, DBs, or raw outputs)
+app.mount("/static/jobs", StaticFiles(directory=str(JOBS_DIR)), name="static_jobs")
 
 # Global Inference, Navigation Engine, and Persistent Job Store
 inferencer: Optional[SegmentationInference] = None
@@ -104,6 +106,20 @@ def startup_event():
 
     nav_engine = NavigationEngine()
     print("[API Startup] Ready to serve navigation requests.")
+
+
+def _get_allowed_sample_paths() -> set[Path]:
+    """Loads resolved image paths explicitly approved in the RUGD manifests."""
+    allowed: set[Path] = set()
+    for manifest_path in (PROCESSED_MANIFEST_PATH, SPLIT_MANIFEST_PATH):
+        if manifest_path.exists():
+            try:
+                df = pd.read_csv(manifest_path, usecols=["image_path"])
+                for raw_path in df["image_path"].dropna().astype(str):
+                    allowed.add(Path(raw_path).resolve())
+            except Exception as e:
+                print(f"[Sample Security] Failed reading manifest {manifest_path}: {e}")
+    return allowed
 
 
 def encode_image_base64(bgr_img: np.ndarray, format: str = ".jpg") -> str:
@@ -221,26 +237,42 @@ async def process_image_job(
                 detail=f"Unsupported image extension '{ext}'. Allowed: {sorted(list(ALLOWED_IMAGE_EXTENSIONS))}",
             )
 
-        contents = await file.read()
+        # Stream upload in chunks and enforce size limit before full buffering
         max_bytes = MAX_IMAGE_SIZE_MB * 1024 * 1024
-        if len(contents) > max_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Image size exceeds maximum allowed limit of {MAX_IMAGE_SIZE_MB} MB.",
-            )
+        chunks: List[bytes] = []
+        total_bytes = 0
+        while chunk := await file.read(256 * 1024):
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"Image size exceeds maximum allowed limit of {MAX_IMAGE_SIZE_MB} MB.",
+                )
+            chunks.append(chunk)
 
+        contents = b"".join(chunks)
         nparr = np.frombuffer(contents, np.uint8)
         img_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         source_name = Path(file.filename).name
 
-    # 2. Process curated sample image with path security check
+    # 2. Process curated sample image with manifest whitelist & path security check
     elif sample_path:
+        if ".." in Path(sample_path).parts:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: path traversal is not permitted.",
+            )
         p = Path(sample_path).resolve()
-        # Ensure path does not attempt directory traversal and exists
+        allowed_paths = _get_allowed_sample_paths()
+        if p not in allowed_paths:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: sample_path is not in the approved RUGD manifest.",
+            )
         if not p.is_file():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Sample image not found on server filesystem.",
+                detail="Sample image not found on server filesystem.",
             )
         img_bgr = cv2.imread(str(p))
         source_name = p.name
@@ -460,11 +492,13 @@ def get_job_status(job_id: str):
 
 @app.get("/api/v1/benchmark/summary")
 def get_benchmark_summary():
-    """Returns apples-to-apples binary traversability benchmark and 25-class segmentation metrics."""
+    """Returns apples-to-apples binary traversability benchmark (val split) and 25-class test metrics."""
     baseline_path = BASELINE_METRICS_PATH
+    val_model_path = MODEL_VAL_METRICS_PATH
     model_path = MODEL_METRICS_PATH
 
     baseline_data: Optional[Dict] = None
+    val_model_data: Optional[Dict] = None
     model_data: Optional[Dict] = None
 
     if baseline_path.exists():
@@ -474,6 +508,13 @@ def get_benchmark_summary():
         except Exception as e:
             print(f"[Benchmark API] Failed to load baseline metrics: {e}")
 
+    if val_model_path.exists():
+        try:
+            with open(val_model_path, "r", encoding="utf-8") as f:
+                val_model_data = json.load(f)
+        except Exception as e:
+            print(f"[Benchmark API] Failed to load validation AI binary metrics: {e}")
+
     if model_path.exists():
         try:
             with open(model_path, "r", encoding="utf-8") as f:
@@ -481,9 +522,9 @@ def get_benchmark_summary():
         except Exception as e:
             print(f"[Benchmark API] Failed to load model metrics: {e}")
 
-    # Structured response with clear task separation
+    # Structured response with clear task and split separation
     response: Dict[str, Any] = {
-        "status": "available" if (baseline_data and model_data) else "partial",
+        "status": "available" if (baseline_data and val_model_data and model_data) else "partial",
         "timestamp": time.time(),
         "evaluation_provenance": "Evaluated on authentic RUGD rural dataset sequences preserving official split boundaries.",
     }
@@ -491,7 +532,8 @@ def get_benchmark_summary():
     if baseline_data:
         response["baseline_hsv"] = {
             "task": "Binary Traversable Ground (Dirt, Asphalt, Concrete)",
-            "split": "validation (733 images)",
+            "split": f"validation ({baseline_data.get('samples_evaluated', 0)} images)",
+            "samples_evaluated": baseline_data.get("samples_evaluated"),
             "iou": baseline_data.get("iou"),
             "precision": baseline_data.get("precision"),
             "recall": baseline_data.get("recall"),
@@ -500,10 +542,30 @@ def get_benchmark_summary():
             "fps": baseline_data.get("fps"),
         }
 
+    if baseline_data or val_model_data:
+        ai_bin = (val_model_data or {}).get("binary_traversability", {})
+        response["binary_traversability_comparison"] = {
+            "task": "Binary Traversable Ground (Dirt, Asphalt, Concrete)",
+            "split": "validation (733 images)",
+            "baseline_samples": baseline_data.get("samples_evaluated") if baseline_data else None,
+            "ai_samples": val_model_data.get("samples_evaluated") if val_model_data else None,
+            "baseline_iou": baseline_data.get("iou") if baseline_data else None,
+            "ai_traversability_iou": ai_bin.get("iou"),
+            "baseline_precision": baseline_data.get("precision") if baseline_data else None,
+            "ai_traversability_precision": ai_bin.get("precision"),
+            "baseline_recall": baseline_data.get("recall") if baseline_data else None,
+            "ai_traversability_recall": ai_bin.get("recall"),
+            "baseline_f1": baseline_data.get("f1_score") if baseline_data else None,
+            "ai_traversability_f1": ai_bin.get("f1_score"),
+            "ai_latency_ms": val_model_data.get("mean_inference_latency_ms") if val_model_data else None,
+            "ai_fps": val_model_data.get("fps") if val_model_data else None,
+        }
+
     if model_data:
         response["ai_segmentation"] = {
             "task": "25-Class Semantic Segmentation (LRASPP MobileNetV3)",
-            "split": "test (isolated sequences creek, park-1, trail-7, trail-13)",
+            "split": f"test ({model_data.get('samples_evaluated', 0)} images from creek, park-1, trail-7, trail-13)",
+            "samples_evaluated": model_data.get("samples_evaluated"),
             "pixel_accuracy": model_data.get("overall_pixel_accuracy"),
             "mean_iou": model_data.get("mean_iou"),
             "macro_precision": model_data.get("macro_precision"),
@@ -511,12 +573,6 @@ def get_benchmark_summary():
             "macro_f1": model_data.get("macro_f1"),
             "latency_ms": model_data.get("mean_inference_latency_ms"),
             "fps": model_data.get("fps"),
-        }
-        response["binary_traversability_comparison"] = {
-            "baseline_iou": baseline_data.get("iou") if baseline_data else None,
-            "ai_traversability_iou": model_data.get("binary_traversability", {}).get("iou"),
-            "baseline_f1": baseline_data.get("f1_score") if baseline_data else None,
-            "ai_traversability_f1": model_data.get("binary_traversability", {}).get("f1_score"),
         }
         response["per_class_metrics"] = model_data.get("per_class_metrics", [])
 

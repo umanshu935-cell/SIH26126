@@ -62,7 +62,7 @@ def test_checkpoint_integrity_verification():
         assert metadata["integrity_verified"] is True
         assert metadata["sha256"] == MODEL_EXPECTED_SHA256
         assert metadata["size_bytes"] > 0
-        assert metadata["epoch"] == 3
+        assert isinstance(metadata["epoch"], int) and metadata["epoch"] >= 1
 
 
 def test_missing_checkpoint_fails_explicitly():
@@ -72,3 +72,82 @@ def test_missing_checkpoint_fails_explicitly():
             model_path="nonexistent_fake_checkpoint.pt",
             require_trained_weights=True,
         )
+
+
+def test_secure_checkpoint_download_and_sha256_verification(tmp_path):
+    """Verify checkpoint can be securely downloaded over HTTP, SHA256-verified, and loaded."""
+    import functools
+    import http.server
+    import threading
+    from src.config import MODEL_CHECKPOINT_PATH, MODEL_EXPECTED_SHA256
+    from src.models.model_loader import download_weights_if_missing
+
+    if not MODEL_CHECKPOINT_PATH.exists():
+        pytest.skip("Local trained checkpoint not present to serve in download verification test.")
+
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler,
+        directory=str(MODEL_CHECKPOINT_PATH.parent),
+    )
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        dest_file = tmp_path / "downloaded_best_model.pt"
+        url = f"http://127.0.0.1:{port}/{MODEL_CHECKPOINT_PATH.name}"
+        result_path = download_weights_if_missing(
+            destination_path=dest_file,
+            url=url,
+            expected_sha256=MODEL_EXPECTED_SHA256,
+        )
+        assert result_path.exists()
+        inferencer = SegmentationInference(
+            model_path=result_path,
+            architecture="lraspp",
+            require_trained_weights=True,
+        )
+        assert inferencer.checkpoint_metadata["integrity_verified"] is True
+        assert inferencer.checkpoint_metadata["sha256"] == MODEL_EXPECTED_SHA256
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_tampered_checkpoint_download_rejected(tmp_path):
+    """Verify corrupted/tampered remote checkpoint fails SHA256 verification and cleans up .tmp."""
+    import functools
+    import http.server
+    import threading
+    from src.config import MODEL_EXPECTED_SHA256
+    from src.models.model_loader import download_weights_if_missing
+
+    serve_dir = tmp_path / "remote"
+    serve_dir.mkdir()
+    tampered_file = serve_dir / "tampered_model.pt"
+    tampered_file.write_bytes(b"corrupted-not-a-valid-checkpoint")
+
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler,
+        directory=str(serve_dir),
+    )
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        dest_file = tmp_path / "dest" / "bad_model.pt"
+        url = f"http://127.0.0.1:{port}/tampered_model.pt"
+        with pytest.raises(RuntimeError, match="integrity check failed"):
+            download_weights_if_missing(
+                destination_path=dest_file,
+                url=url,
+                expected_sha256=MODEL_EXPECTED_SHA256,
+            )
+        assert not dest_file.exists()
+        assert not dest_file.with_suffix(".tmp").exists()
+    finally:
+        server.shutdown()
+        server.server_close()

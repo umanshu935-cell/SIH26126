@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: sih26126-navigation-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PROJECT_ROOT
+        value: /app
+      - key: MODEL_EXPECTED_SHA256
+        value: f530a7a0e0eb3186b8dfc0914ae185ca721231329e5f622bce4e537812b26081
+      - key: MODEL_WEIGHTS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

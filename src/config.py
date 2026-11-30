@@ -47,6 +47,9 @@ BASELINE_METRICS_PATH: Path = Path(
 MODEL_METRICS_PATH: Path = Path(
     os.environ.get("MODEL_METRICS_PATH", OUTPUTS_DIR / "model_test_metrics.json")
 )
+MODEL_VAL_METRICS_PATH: Path = Path(
+    os.environ.get("MODEL_VAL_METRICS_PATH", OUTPUTS_DIR / "model_val_binary_metrics.json")
+)
 TRAINING_HISTORY_PATH: Path = MODELS_DIR / "training_history.json"
 BENCHMARK_COMPARISON_PATH: Path = OUTPUTS_DIR / "benchmark_comparison.json"
 

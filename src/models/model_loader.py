@@ -10,6 +10,7 @@ import os
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
+from urllib.parse import urlparse
 
 import torch
 import torch.nn as nn
@@ -119,15 +120,23 @@ def download_weights_if_missing(
             f"Provide weights at {dest} or set MODEL_WEIGHTS_URL environment variable."
         )
 
+    parsed = urlparse(download_url)
+    if parsed.scheme not in ("https", "http"):
+        raise ValueError(
+            f"Unsupported MODEL_WEIGHTS_URL scheme '{parsed.scheme}'. Only https/http URLs are permitted."
+        )
+
     dest.parent.mkdir(parents=True, exist_ok=True)
     temp_path = dest.with_suffix(".tmp")
     print(f"Downloading trained model weights from: {download_url} -> {dest}...")
 
     try:
-        urllib.request.urlretrieve(download_url, str(temp_path))
-        # Verify SHA256 of downloaded payload before moving to target
+        with urllib.request.urlopen(download_url, timeout=60) as resp, open(temp_path, "wb") as out_f:
+            while chunk := resp.read(1024 * 1024):
+                out_f.write(chunk)
+        # Verify SHA256 of downloaded payload before replacing target
         verify_checkpoint_integrity(temp_path, expected_sha256)
-        temp_path.rename(dest)
+        temp_path.replace(dest)
         print(f"Successfully downloaded and verified weights at: {dest}")
         return dest
     except Exception as e:
