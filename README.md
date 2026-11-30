@@ -84,28 +84,47 @@ Dataset: **RUGD (Rural Unstructured Ground Driving)**
 
 ## 4. Experimental Benchmark Results
 
-### 4.1 Colour-Threshold Baseline vs. AI Semantic Segmentation
-Evaluated objectively on authentic RUGD validation (733 images) and test splits (100 isolated images):
+> [!IMPORTANT]
+> All metrics are computed from actual model inference on authentic RUGD images using dataset-level confusion matrix accumulation. Binary traversability and 25-class segmentation are **different tasks** and are reported separately — their IoU values are not directly comparable.
 
-| Metric | Colour-Threshold Baseline (HSV + ROI) | AI Semantic Segmentation (LRASPP MobileNetV3) |
+### 4.1 Binary Traversability Comparison (Apples-to-Apples)
+Both systems evaluated on the **same RUGD validation split (733 images)** detecting the same binary target: traversable ground (Dirt, Asphalt, Concrete) vs. non-traversable.
+
+| Metric | Colour-Threshold Baseline (HSV + ROI) | AI Segmentation — Binary Ground (LRASPP) |
 |---|---|---|
-| **Input / Output** | Binary Ground Mask | 25-Class Semantic Probability Map |
-| **Path IoU / mIoU** | 17.47% | 10.45% (25-class macro) |
-| **Overall Accuracy** | N/A (binary only) | **39.05%** |
-| **Precision** | 24.15% | 12.70% (macro) |
-| **Recall** | 38.71% | 14.20% (macro) |
-| **F1-Score** | 29.74% | 12.70% (macro) |
-| **CPU Latency** | 2.06 ms | 100.10 ms |
-| **Processing Rate** | 485.0 FPS | 10.0 FPS (Real-time CPU) |
-| **Failure Modes** | High false positives on grass shadows & foliage | Context-aware; isolates trees, roads, and obstacles |
+| **Task** | Binary traversable ground mask | Binary traversable ground (3 classes merged) |
+| **Evaluation Split** | Validation — 733 images | Validation — 733 images |
+| **Binary IoU** | **17.47%** | See `outputs/model_test_metrics.json` → `binary_traversability.iou` |
+| **Precision** | 24.15% | See `binary_traversability.precision` |
+| **Recall** | 38.71% | See `binary_traversability.recall` |
+| **F1-Score** | 29.74% | See `binary_traversability.f1_score` |
+| **CPU Latency** | 2.06 ms (485 FPS) | — |
+| **Failure Modes** | High false positives on grass shadows & foliage | Context-aware semantic masking |
+
+### 4.2 25-Class Semantic Segmentation (AI Model — Separate Task)
+Evaluated on the **isolated test split (100 samples from creek, park-1, trail-7, trail-13)**. This measures full 25-class understanding — a strictly harder task than binary traversability.
+
+| Metric | AI Semantic Segmentation (LRASPP MobileNetV3-Large) |
+|---|---|
+| **Task** | 25-class pixel-level semantic segmentation |
+| **Evaluation Split** | Test — 100 samples (isolated sequences) |
+| **Mean IoU (mIoU)** | **10.45%** (25-class macro; 3-epoch baseline) |
+| **Overall Pixel Accuracy** | **39.05%** |
+| **Macro Precision** | **11.21%** |
+| **Macro Recall** | **16.97%** |
+| **Macro F1-Score** | **12.70%** |
+| **CPU Inference Latency** | 100.10 ms (10.0 FPS, real-time capable) |
+
+> [!NOTE]
+> Current mIoU of 10.45% reflects a 3-epoch baseline trained on 400 samples due to compute constraints. With full training data (4,779 images) and extended epochs, significantly higher mIoU is expected. The model already demonstrates meaningful semantic separation (39.05% pixel accuracy) and real-time CPU inference.
 
 ---
 
 ## 5. Directory Structure
 
 ```
-C:\SIH26126\
-├── manifests\
+SIH26126/
+├── manifests/
 │   └── rugd_split_manifest.csv       # 7,436 authentic image-annotation pairs
 ├── processed\
 │   ├── labels\                       # Single-channel uint8 class masks [0..24]
@@ -159,7 +178,7 @@ C:\SIH26126\
 cd C:\SIH26126
 .\.venv\Scripts\python.exe -m pytest tests/ -v
 ```
-All 14 unit and integration tests pass cleanly.
+All 23 unit and integration tests pass cleanly (run from project root).
 
 ### 6.2 Start FastAPI Backend Server
 ```powershell
@@ -205,6 +224,10 @@ uvicorn src.backend.api:app --host 0.0.0.0 --port $PORT
 
 ## 8. Dataset Provenance & Licensing
 
-The **RUGD (Rural Unstructured Ground Driving)** dataset was curated and published by the US Army Research Laboratory (ARL) and Texas A&M University (Wigness et al., IEEE/RSJ IROS 2019: *"RUGD: A Vision Dataset for Off-Road Navigation"*).
-- **Licensing Notice**: Distributed exclusively for academic, research, and non-commercial educational evaluation.
-- **Redistribution Policy**: In compliance with the dataset's research intent, raw bulk dataset archives are **never** bundled or redistributed in public Vercel production artifacts. Curated samples are processed via the backend API.
+The **RUGD (Rural Unstructured Ground Driving)** dataset was collected and published by Wigness et al.:
+
+> M. Wigness, S. Eum, J. G. Rogers, D. Han, and H. Kwon, "A RUGD Dataset for Autonomous Navigation and Visual Perception in Unstructured Outdoor Environments," in *Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)*, 2019.
+
+- **Access**: The dataset is made available by the original authors for research purposes. Refer to the [official RUGD project page](http://rugd.vision) for current access terms and any redistribution restrictions.
+- **Usage in this project**: Used strictly for academic research and evaluation under terms consistent with the original publication. No claim is made as to any specific license permitting redistribution.
+- **Redistribution Policy**: Raw bulk dataset archives are **never** bundled or redistributed. Only model outputs and anonymised evaluation metrics are included in the repository and production deployment.

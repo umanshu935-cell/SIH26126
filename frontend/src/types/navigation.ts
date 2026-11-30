@@ -78,30 +78,37 @@ export interface VideoJobStatus {
 }
 
 export interface BenchmarkMetrics {
-  baseline_hsv: {
-    name: string;
-    samples_evaluated: number;
-    iou: number;
-    precision: number;
-    recall: number;
-    f1_score: number;
-    mean_latency_ms: number;
-    fps: number;
-    description: string;
+  status?: "available" | "partial";
+  timestamp?: number;
+  evaluation_provenance?: string;
+  baseline_hsv?: {
+    task?: string;
+    split?: string;
+    iou?: number | null;
+    precision?: number | null;
+    recall?: number | null;
+    f1_score?: number | null;
+    latency_ms?: number | null;
+    fps?: number | null;
   };
-  ai_segmentation: {
-    name: string;
-    samples_evaluated: number;
-    mean_iou: number;
-    pixel_accuracy: number;
-    macro_precision: number;
-    macro_recall: number;
-    macro_f1: number;
-    mean_latency_ms: number;
-    fps: number;
-    description: string;
+  ai_segmentation?: {
+    task?: string;
+    split?: string;
+    pixel_accuracy?: number | null;
+    mean_iou?: number | null;
+    macro_precision?: number | null;
+    macro_recall?: number | null;
+    macro_f1?: number | null;
+    latency_ms?: number | null;
+    fps?: number | null;
   };
-  per_class_metrics: {
+  binary_traversability_comparison?: {
+    baseline_iou?: number | null;
+    ai_traversability_iou?: number | null;
+    baseline_f1?: number | null;
+    ai_traversability_f1?: number | null;
+  };
+  per_class_metrics?: {
     class_id: number;
     class_name: string;
     ground_truth_pixels: number;

@@ -169,15 +169,18 @@ export default function Home() {
 
   // Video Job Handlers
   const startVideoJob = async () => {
+    if (!videoFile) {
+      setVideoError("Please select a genuine outdoor video file (.mp4 or .avi) before submitting.");
+      return;
+    }
+
     setIsProcessingVideo(true);
     setVideoError(null);
     setVideoJob(null);
 
     try {
       const formData = new FormData();
-      if (!useSampleVideo && videoFile) {
-        formData.append("file", videoFile);
-      }
+      formData.append("file", videoFile);
       formData.append("max_frames", maxFrames.toString());
 
       const res = await fetch(`${API_BASE}/api/v1/jobs/video`, {
@@ -286,7 +289,7 @@ export default function Home() {
           <div className="flex items-center gap-2 bg-neutral-800/80 px-3 py-1.5 rounded-lg border border-neutral-700">
             <Cpu className="w-3.5 h-3.5 text-sky-400" />
             <span className="text-neutral-400">CPU Cores:</span>
-            <span className="text-white font-bold">{systemHealth?.hardware?.cpu_cores ?? "12 (AMD)"}</span>
+            <span className="text-white font-bold">{systemHealth?.hardware?.cpu_cores ?? "—"}</span>
           </div>
           <div className="flex items-center gap-2 bg-neutral-800/80 px-3 py-1.5 rounded-lg border border-neutral-700">
             <Layers className="w-3.5 h-3.5 text-emerald-400" />
@@ -630,52 +633,33 @@ export default function Home() {
                 Authentic Off-Road Video Stream Processing
               </h3>
               <p className="text-xs text-neutral-400 mb-5">
-                The video pipeline extracts sequential frames, performs 25-class segmentation, computes temporal corridor smoothing, tracks bottlenecks, and exports an annotated HUD MP4 video along with frame-by-frame telemetry logs.
+                Upload a genuine outdoor video file recorded with an RGB camera. The pipeline extracts sequential frames, performs 25-class segmentation, computes temporal corridor smoothing, tracks bottlenecks, and exports an annotated HUD MP4 video with frame-by-frame telemetry logs.
               </p>
 
-              {/* Source Mode Toggle */}
-              <div className="grid grid-cols-2 gap-3 mb-5">
-                <button
-                  onClick={() => setUseSampleVideo(true)}
-                  className={`p-3 rounded-lg border text-left text-xs transition-all ${
-                    useSampleVideo
-                      ? "border-emerald-500 bg-emerald-500/10 text-white font-semibold"
-                      : "border-neutral-800 bg-neutral-950 text-neutral-400"
-                  }`}
-                >
-                  <div className="font-mono text-emerald-400">Authentic Sequence (trail-7)</div>
-                  <div className="text-[11px] text-neutral-500 mt-1">
-                    Continuous off-road driving video extracted from RUGD test split
-                  </div>
-                </button>
-                <button
-                  onClick={() => setUseSampleVideo(false)}
-                  className={`p-3 rounded-lg border text-left text-xs transition-all ${
-                    !useSampleVideo
-                      ? "border-emerald-500 bg-emerald-500/10 text-white font-semibold"
-                      : "border-neutral-800 bg-neutral-950 text-neutral-400"
-                  }`}
-                >
-                  <div className="font-mono text-sky-400">Upload Custom Video File</div>
-                  <div className="text-[11px] text-neutral-500 mt-1">
-                    Authentic MP4 / AVI camera footage recorded outdoors
-                  </div>
-                </button>
+              {/* File Upload — genuine video required */}
+              <div className="mb-5 p-4 border border-dashed border-neutral-700 rounded-xl bg-neutral-950/50">
+                <p className="text-xs font-semibold text-white mb-2 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-sky-400" />
+                  Upload Genuine Outdoor Video
+                </p>
+                <p className="text-[11px] text-neutral-500 mb-3">
+                  Provide authentic MP4 or AVI footage recorded in an outdoor environment. Synthetic or generated video files are not supported.
+                </p>
+                <input
+                  type="file"
+                  accept="video/mp4,video/avi,video/mov"
+                  onChange={(e) => {
+                    setVideoFile(e.target.files?.[0] || null);
+                    setVideoError(null);
+                  }}
+                  className="block w-full text-xs text-neutral-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-neutral-800 file:text-white hover:file:bg-neutral-700 cursor-pointer"
+                />
+                {videoFile ? (
+                  <p className="text-xs text-sky-400 font-mono mt-2">✓ Selected: {videoFile.name} ({(videoFile.size / (1024 * 1024)).toFixed(1)} MB)</p>
+                ) : (
+                  <p className="text-[11px] text-neutral-500 mt-2">No file selected. Max size: 500 MB.</p>
+                )}
               </div>
-
-              {!useSampleVideo && (
-                <div className="mb-5">
-                  <input
-                    type="file"
-                    accept="video/mp4,video/avi"
-                    onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-                    className="block w-full text-xs text-neutral-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-neutral-800 file:text-white hover:file:bg-neutral-700 cursor-pointer"
-                  />
-                  {videoFile && (
-                    <p className="text-xs text-sky-400 font-mono mt-1">Selected: {videoFile.name}</p>
-                  )}
-                </div>
-              )}
 
               {/* Slider for Frame Count */}
               <div className="mb-6">
@@ -697,7 +681,7 @@ export default function Home() {
               {/* Start Button */}
               <button
                 onClick={startVideoJob}
-                disabled={isProcessingVideo}
+                disabled={isProcessingVideo || !videoFile}
                 className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 {isProcessingVideo ? (
@@ -755,7 +739,7 @@ export default function Home() {
                   </div>
                   <div className="bg-neutral-950 p-2 rounded-lg border border-neutral-800">
                     <div className="text-[10px] text-neutral-500">Engine</div>
-                    <div className="font-bold text-neutral-300">12 CPU Cores</div>
+                    <div className="font-bold text-neutral-300">{systemHealth?.hardware?.cpu_cores ?? "—"} CPU Cores</div>
                   </div>
                 </div>
 
@@ -816,7 +800,7 @@ export default function Home() {
                     </span>
                   </div>
                   <div className="text-xl font-bold text-white mb-1">
-                    {benchmarkData ? (benchmarkData.baseline_hsv.iou * 100).toFixed(2) : "17.47"}%
+                    {benchmarkData?.baseline_hsv?.iou != null ? (benchmarkData.baseline_hsv.iou * 100).toFixed(2) + "%" : "N/A"}
                     <span className="text-xs font-normal text-neutral-400 ml-1">Path IoU</span>
                   </div>
 
@@ -824,19 +808,19 @@ export default function Home() {
                     <div>
                       <div className="text-[10px] text-neutral-500">Precision</div>
                       <div className="font-bold text-neutral-200">
-                        {benchmarkData ? (benchmarkData.baseline_hsv.precision * 100).toFixed(1) : "24.2"}%
+                        {benchmarkData?.baseline_hsv?.precision != null ? (benchmarkData.baseline_hsv.precision * 100).toFixed(1) + "%" : "N/A"}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-neutral-500">Recall</div>
                       <div className="font-bold text-neutral-200">
-                        {benchmarkData ? (benchmarkData.baseline_hsv.recall * 100).toFixed(1) : "38.7"}%
+                        {benchmarkData?.baseline_hsv?.recall != null ? (benchmarkData.baseline_hsv.recall * 100).toFixed(1) + "%" : "N/A"}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-neutral-500">F1-Score</div>
                       <div className="font-bold text-neutral-200">
-                        {benchmarkData ? (benchmarkData.baseline_hsv.f1_score * 100).toFixed(1) : "29.7"}%
+                        {benchmarkData?.baseline_hsv?.f1_score != null ? (benchmarkData.baseline_hsv.f1_score * 100).toFixed(1) + "%" : "N/A"}
                       </div>
                     </div>
                   </div>
@@ -856,7 +840,7 @@ export default function Home() {
                     </span>
                   </div>
                   <div className="text-xl font-bold text-white mb-1">
-                    {benchmarkData ? (benchmarkData.ai_segmentation.pixel_accuracy * 100).toFixed(2) : "39.05"}%
+                    {benchmarkData?.ai_segmentation?.pixel_accuracy != null ? (benchmarkData.ai_segmentation.pixel_accuracy * 100).toFixed(2) + "%" : "N/A"}
                     <span className="text-xs font-normal text-neutral-400 ml-1">Overall Pixel Accuracy</span>
                   </div>
 
@@ -864,19 +848,19 @@ export default function Home() {
                     <div>
                       <div className="text-[10px] text-neutral-400">Mean IoU</div>
                       <div className="font-bold text-emerald-300">
-                        {benchmarkData ? (benchmarkData.ai_segmentation.mean_iou * 100).toFixed(1) : "10.5"}%
+                        {benchmarkData?.ai_segmentation?.mean_iou != null ? (benchmarkData.ai_segmentation.mean_iou * 100).toFixed(1) + "%" : "N/A"}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-neutral-400">CPU Latency</div>
                       <div className="font-bold text-emerald-300">
-                        {benchmarkData ? benchmarkData.ai_segmentation.mean_latency_ms : "100.1"} ms
+                        {benchmarkData?.ai_segmentation?.latency_ms != null ? benchmarkData.ai_segmentation.latency_ms + " ms" : "N/A"}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] text-neutral-400">Processing Rate</div>
                       <div className="font-bold text-emerald-300">
-                        {benchmarkData ? benchmarkData.ai_segmentation.fps : "10.0"} FPS
+                        {benchmarkData?.ai_segmentation?.fps != null ? benchmarkData.ai_segmentation.fps + " FPS" : "N/A"}
                       </div>
                     </div>
                   </div>
