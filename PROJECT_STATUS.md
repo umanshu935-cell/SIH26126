@@ -1,7 +1,8 @@
-# SIH26126 – Project Status Report
+# SIH26126 – Project Status Report (Experimental Demonstration)
 
 **Last Updated**: 2026-11-30  
-**Branch**: `main`
+**Branch**: `main`  
+**Deployment Stage**: Ready for Experimental Demonstration (Frozen Model)
 
 ---
 
@@ -70,10 +71,23 @@ Source: `outputs/model_test_metrics.json` (sequences: `creek`, `park-1`, `trail-
 
 ---
 
-## Known Limitations
+## Known Limitations & Terrain Generalization
 
-| Limitation | Description |
+| Limitation | Technical Detail & Impact |
 |---|---|
-| CPU-Only Host & No Cloud CLIs | Host has no CUDA GPU (`CUDA: False`, 6 CPU threads) and no `vercel`/`render`/`docker`/`gh` CLIs or cloud credentials installed; remote deployment must be triggered from an authenticated environment. |
-| No Genuine Recorded Video Fixture in Repo | Live video end-to-end tests skip when `GENUINE_TEST_VIDEO_PATH` is unset. |
-| 2D Image-Space Navigation Only | No metric depth, LiDAR, GPS, or physical vehicle actuation. |
+| Validation-to-Test Generalization Gap | Binary IoU drops from 86.94% on validation to 64.56% on test. This is driven by split composition differences: validation (`park-8`, `trail-5`) is 94.7% Asphalt (where IoU is 88.40%), whereas test (`creek`, `park-1`, `trail-7`, `trail-13`) is 76.8% Concrete and 18.3% Dirt. |
+| Dirt Misclassification Weakness | Dirt (Class 1) achieves 0.00% IoU on validation and 0.42% on test. In training, Gravel has 32.4M pixels (8.95%) and Mulch has 41.0M pixels (11.34%), while Dirt has only 752k pixels (0.21%) — a 43:1 to 54:1 disparity. In unpaved trails, 43%–53% of dirt pixels are predicted as Gravel and 14%–15% as Mulch. In navigation, gravel/mulch are classified as `CONDITIONAL` (cost 0.4), but they count as False Negatives against the strict 3-class academic binary target. |
+| Concrete Sequence Sparsity in Val | Concrete (Class 23) achieves only 0.97% IoU in validation because it represents only 0.07% (63k px) of the validation split. When present in volume in the test split (2.67M px / 76.8% of traversable ground), the model achieves **82.97% IoU and 91.60% recall**, confirming concrete features are properly learned. |
+| CPU-Only Host & No Cloud CLIs | Host has no CUDA GPU (`CUDA: False`, 6 CPU threads) and no `vercel`/`render`/`docker`/`gh` CLIs or cloud credentials installed; remote deployment commands must be executed from an authenticated environment. |
+| No Genuine Recorded Video Fixture in Repo | Live video end-to-end tests skip when `GENUINE_TEST_VIDEO_PATH` is unset (synthetic video generation is strictly prohibited). |
+| 2D Image-Space Navigation Only | No metric depth, LiDAR, GPS, or physical vehicle actuation. Operates in 2D camera coordinates. |
+
+---
+
+## Test Suite Verification
+
+- **Total Tests Collected**: 33
+- **Passed**: **31 passed** in 56.22s
+- **Skipped**: **2 skipped** (`test_api_video_job_with_uploaded_file`, `test_video_job_lifecycle` — skipped due to strict prohibition of synthetic video fixtures)
+- **Failed**: **0 failed**
+- **Frontend Build**: `next build` compiled with exit code 0; ESLint passed with 0 errors.
