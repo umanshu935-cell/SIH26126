@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from src.config import MODEL_CHECKPOINT_PATH
 from src.models.segmentation_module import SegmentationInference
 from src.navigation.navigation_engine import NavigationEngine, NavigationState
 
@@ -154,14 +155,15 @@ class VideoNavigationPipeline:
 
     def __init__(
         self,
-        model_path: Optional[Union[str, Path]] = r"C:\SIH26126\outputs\models\best_model.pt",
+        model_path: Optional[Union[str, Path]] = None,
         architecture: str = "lraspp",
         device: Optional[str] = None,
     ):
         self.inferencer = SegmentationInference(
-            model_path=model_path,
+            model_path=model_path or MODEL_CHECKPOINT_PATH,
             architecture=architecture,
             device=device,
+            require_trained_weights=True,
         )
         self.nav_engine = NavigationEngine()
 

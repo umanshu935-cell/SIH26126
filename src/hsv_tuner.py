@@ -1,14 +1,21 @@
-import cv2
-import numpy as np
 import json
+import os
 from pathlib import Path
 
-# Authentic RUGD dataset image
+import cv2
+import numpy as np
+
+from src.config import DATASET_DIR, HSV_CONFIG_PATH
+
+# Authentic RUGD dataset image (configurable via env)
 IMAGE_PATH = Path(
-    r"C:\Users\shnuv\OneDrive\Desktop\archive\RUGD\1.image\trail-11_01626.png"
+    os.environ.get(
+        "RUGD_SAMPLE_IMAGE",
+        r"C:\Users\shnuv\OneDrive\Desktop\archive\RUGD\1.image\trail-11_01626.png",
+    )
 )
 
-OUTPUT_PATH = Path(r"C:\SIH26126\outputs\hsv_config.json")
+OUTPUT_PATH = HSV_CONFIG_PATH
 
 # Load image
 image = cv2.imread(str(IMAGE_PATH))

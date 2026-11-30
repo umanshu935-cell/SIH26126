@@ -12,13 +12,15 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import cv2
 import numpy as np
 
+from src.config import HSV_CONFIG_PATH
+
 
 class HSVBaselineDetector:
     """Detects traversable terrain using HSV color thresholding and ROI gating."""
 
     def __init__(
         self,
-        config_path: Union[str, Path] = r"C:\SIH26126\outputs\hsv_config.json",
+        config_path: Union[str, Path] = HSV_CONFIG_PATH,
         hsv_lower: Optional[List[int]] = None,
         hsv_upper: Optional[List[int]] = None,
         roi_top_percent: Optional[int] = None,

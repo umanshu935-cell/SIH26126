@@ -74,6 +74,10 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# SQLite Runtime Databases
+outputs/jobs.db
+*.db
+
 # Operating System & IDE Specific
 .DS_Store
 Thumbs.db

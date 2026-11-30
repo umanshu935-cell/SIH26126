@@ -50,3 +50,25 @@ def test_segmentation_visuals():
     assert color_bgr.shape == (100, 100, 3)
     assert overlay.shape == (100, 100, 3)
     assert 0.0 <= mean_conf <= 1.0
+
+
+def test_checkpoint_integrity_verification():
+    """Verify cryptographic SHA256 checksum verification on trained checkpoint."""
+    from src.config import MODEL_CHECKPOINT_PATH, MODEL_EXPECTED_SHA256
+    from src.models.model_loader import verify_checkpoint_integrity
+
+    if MODEL_CHECKPOINT_PATH.exists():
+        metadata = verify_checkpoint_integrity(MODEL_CHECKPOINT_PATH, MODEL_EXPECTED_SHA256)
+        assert metadata["integrity_verified"] is True
+        assert metadata["sha256"] == MODEL_EXPECTED_SHA256
+        assert metadata["size_bytes"] > 0
+        assert metadata["epoch"] == 3
+
+
+def test_missing_checkpoint_fails_explicitly():
+    """Verify SegmentationInference fails explicitly when weights are missing and does not substitute random heads."""
+    with pytest.raises(FileNotFoundError):
+        SegmentationInference(
+            model_path="nonexistent_fake_checkpoint.pt",
+            require_trained_weights=True,
+        )

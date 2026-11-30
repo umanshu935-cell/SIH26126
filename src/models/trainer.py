@@ -7,7 +7,7 @@ validates on validation sequences, computes mIoU, and saves best model checkpoin
 import json
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Union
 
 import numpy as np
 import torch
@@ -16,25 +16,57 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
+from src.config import MODEL_CHECKPOINT_PATH, MODELS_DIR, TRAINING_HISTORY_PATH
 from src.dataset.rugd_dataset import NUM_CLASSES, RUGDDataset
 from src.models.segmentation_module import build_segmentation_model
 
 
-def compute_batch_iou(preds: torch.Tensor, targets: torch.Tensor, num_classes: int = NUM_CLASSES) -> float:
-    """Computes mean Intersection over Union (mIoU) across present classes in a batch."""
+def update_confusion_matrix(
+    conf_matrix: np.ndarray, preds: torch.Tensor, targets: torch.Tensor, num_classes: int = NUM_CLASSES
+) -> None:
+    """Accumulates dataset-level confusion matrix: rows = ground truth, cols = predicted."""
+    p_flat = preds.view(-1).detach().cpu().numpy()
+    t_flat = targets.view(-1).detach().cpu().numpy()
+    valid = (t_flat >= 0) & (t_flat < num_classes) & (p_flat >= 0) & (p_flat < num_classes)
+    np.add.at(conf_matrix, (t_flat[valid], p_flat[valid]), 1)
+
+
+def metrics_from_confusion_matrix(conf_matrix: np.ndarray) -> Dict[str, float]:
+    """Computes exact dataset-level mIoU, overall pixel accuracy, precision, recall, and F1."""
+    num_classes = conf_matrix.shape[0]
+    total_pixels = int(conf_matrix.sum())
+    correct_pixels = int(np.diag(conf_matrix).sum())
+    accuracy = float(correct_pixels / max(1, total_pixels))
+
     ious = []
-    preds_flat = preds.view(-1)
-    targets_flat = targets.view(-1)
+    precisions = []
+    recalls = []
+    f1s = []
 
-    for cls in range(num_classes):
-        pred_inds = preds_flat == cls
-        target_inds = targets_flat == cls
-        intersection = (pred_inds & target_inds).sum().item()
-        union = (pred_inds | target_inds).sum().item()
-        if union > 0:
-            ious.append(intersection / union)
+    for c in range(num_classes):
+        tp = int(conf_matrix[c, c])
+        fp = int(conf_matrix[:, c].sum() - tp)
+        fn = int(conf_matrix[c, :].sum() - tp)
+        gt_count = int(conf_matrix[c, :].sum())
 
-    return float(np.mean(ious)) if ious else 0.0
+        if gt_count > 0:
+            iou = float(tp / (tp + fp + fn)) if (tp + fp + fn) > 0 else 0.0
+            prec = float(tp / (tp + fp)) if (tp + fp) > 0 else 0.0
+            rec = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
+            f1 = float(2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+
+            ious.append(iou)
+            precisions.append(prec)
+            recalls.append(rec)
+            f1s.append(f1)
+
+    return {
+        "accuracy": accuracy,
+        "miou": float(np.mean(ious)) if ious else 0.0,
+        "macro_precision": float(np.mean(precisions)) if precisions else 0.0,
+        "macro_recall": float(np.mean(recalls)) if recalls else 0.0,
+        "macro_f1": float(np.mean(f1s)) if f1s else 0.0,
+    }
 
 
 class RUGDTrainer:
@@ -47,7 +79,7 @@ class RUGDTrainer:
         batch_size: int = 4,
         learning_rate: float = 8e-4,
         device: Optional[str] = None,
-        output_dir: str = r"C:\SIH26126\outputs\models",
+        output_dir: Optional[Union[str, Path]] = None,
     ):
         self.device = torch.device(
             device if device else ("cuda" if torch.cuda.is_available() else "cpu")
@@ -56,23 +88,20 @@ class RUGDTrainer:
         self.target_size = target_size
         self.batch_size = batch_size
         self.learning_rate = learning_rate
-        self.output_dir = Path(output_dir)
+        self.output_dir = Path(output_dir) if output_dir else MODELS_DIR
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         self.model = build_segmentation_model(
             architecture=architecture, num_classes=NUM_CLASSES, pretrained_backbone=True
         ).to(self.device)
 
-        # CrossEntropyLoss: ignore void (0) if desired or train all classes
         self.criterion = nn.CrossEntropyLoss()
         self.optimizer = AdamW(self.model.parameters(), lr=learning_rate, weight_decay=1e-4)
 
     def train_epoch(self, dataloader: DataLoader) -> Dict[str, float]:
         self.model.train()
         total_loss = 0.0
-        total_correct = 0
-        total_pixels = 0
-        total_iou = 0.0
+        conf_matrix = np.zeros((NUM_CLASSES, NUM_CLASSES), dtype=np.int64)
 
         for images, masks, _ in dataloader:
             images = images.to(self.device)
@@ -88,23 +117,17 @@ class RUGDTrainer:
 
             total_loss += loss.item()
             preds = torch.argmax(logits, dim=1)
-            total_correct += (preds == masks).sum().item()
-            total_pixels += masks.numel()
-            total_iou += compute_batch_iou(preds, masks)
+            update_confusion_matrix(conf_matrix, preds, masks, NUM_CLASSES)
 
         n = len(dataloader)
-        return {
-            "loss": total_loss / n,
-            "accuracy": total_correct / max(1, total_pixels),
-            "miou": total_iou / n,
-        }
+        metrics = metrics_from_confusion_matrix(conf_matrix)
+        metrics["loss"] = total_loss / max(1, n)
+        return metrics
 
     def validate(self, dataloader: DataLoader) -> Dict[str, float]:
         self.model.eval()
         total_loss = 0.0
-        total_correct = 0
-        total_pixels = 0
-        total_iou = 0.0
+        conf_matrix = np.zeros((NUM_CLASSES, NUM_CLASSES), dtype=np.int64)
 
         with torch.no_grad():
             for images, masks, _ in dataloader:
@@ -117,16 +140,12 @@ class RUGDTrainer:
 
                 total_loss += loss.item()
                 preds = torch.argmax(logits, dim=1)
-                total_correct += (preds == masks).sum().item()
-                total_pixels += masks.numel()
-                total_iou += compute_batch_iou(preds, masks)
+                update_confusion_matrix(conf_matrix, preds, masks, NUM_CLASSES)
 
         n = len(dataloader)
-        return {
-            "loss": total_loss / n,
-            "accuracy": total_correct / max(1, total_pixels),
-            "miou": total_iou / n,
-        }
+        metrics = metrics_from_confusion_matrix(conf_matrix)
+        metrics["loss"] = total_loss / max(1, n)
+        return metrics
 
     def train(
         self,

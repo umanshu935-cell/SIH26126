@@ -1,5 +1,4 @@
-"""Training script to fine-tune LRASPP on RUGD sequences and save checkpoints."""
-
+from src.config import MODELS_DIR
 from src.models.trainer import RUGDTrainer
 
 
@@ -9,7 +8,7 @@ def main():
         target_size=(288, 384),
         batch_size=8,
         learning_rate=1e-3,
-        output_dir=r"C:\SIH26126\outputs\models",
+        output_dir=MODELS_DIR,
     )
 
     # Train for 3 epochs on representative diverse sequence subset

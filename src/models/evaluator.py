@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
+from src.config import MODEL_CHECKPOINT_PATH, MODEL_METRICS_PATH
 from src.dataset.rugd_dataset import NUM_CLASSES, RUGD_CLASSES, RUGDDataset
 from src.models.segmentation_module import SegmentationInference
 
@@ -22,17 +23,18 @@ class RUGDEvaluator:
 
     def __init__(
         self,
-        model_path: Optional[Union[str, Path]] = r"C:\SIH26126\outputs\models\best_model.pt",
+        model_path: Optional[Union[str, Path]] = None,
         architecture: str = "lraspp",
         device: Optional[str] = None,
     ):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model_path = Path(model_path) if model_path else None
+        self.model_path = Path(model_path) if model_path else MODEL_CHECKPOINT_PATH
         self.architecture = architecture
         self.inferencer = SegmentationInference(
-            model_path=self.model_path if self.model_path and self.model_path.exists() else None,
+            model_path=self.model_path,
             architecture=architecture,
             device=self.device,
+            require_trained_weights=True,
         )
 
     def evaluate_test_split(
@@ -48,8 +50,15 @@ class RUGDEvaluator:
         loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
         num_classes = NUM_CLASSES
 
-        # 25x25 Confusion Matrix
+        # 25x25 Multi-Class Confusion Matrix
         conf_matrix = np.zeros((num_classes, num_classes), dtype=np.int64)
+
+        # Binary Traversability Counters (Classes 1: Dirt, 10: Asphalt, 23: Concrete)
+        bin_tp = 0
+        bin_fp = 0
+        bin_fn = 0
+        bin_tn = 0
+
         latencies_ms = []
 
         print(f"Evaluating model on {len(test_ds)} test split samples...")
@@ -67,13 +76,21 @@ class RUGDEvaluator:
             dt_ms = (time.perf_counter() - t0) * 1000.0
             latencies_ms.append(dt_ms)
 
-            # Accumulate into confusion matrix: rows = true, cols = pred
+            # Accumulate 25-class confusion matrix
             valid_mask = (targets >= 0) & (targets < num_classes) & (preds >= 0) & (preds < num_classes)
             np.add.at(
                 conf_matrix,
                 (targets[valid_mask], preds[valid_mask]),
                 1,
             )
+
+            # Binary traversability accumulation
+            gt_trav = (targets == 1) | (targets == 10) | (targets == 23)
+            pred_trav = (preds == 1) | (preds == 10) | (preds == 23)
+            bin_tp += int((pred_trav & gt_trav).sum())
+            bin_fp += int((pred_trav & (~gt_trav)).sum())
+            bin_fn += int(((~pred_trav) & gt_trav).sum())
+            bin_tn += int(((~pred_trav) & (~gt_trav)).sum())
 
         total_time = time.perf_counter() - t_start
 
@@ -85,10 +102,9 @@ class RUGDEvaluator:
         f1s = []
 
         for c in range(num_classes):
-            tp = conf_matrix[c, c]
-            fp = conf_matrix[:, c].sum() - tp
-            fn = conf_matrix[c, :].sum() - tp
-            tn = conf_matrix.sum() - (tp + fp + fn)
+            tp = int(conf_matrix[c, c])
+            fp = int(conf_matrix[:, c].sum() - tp)
+            fn = int(conf_matrix[c, :].sum() - tp)
 
             cls_prec = float(tp / (tp + fp)) if (tp + fp) > 0 else 0.0
             cls_rec = float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0
@@ -99,7 +115,6 @@ class RUGDEvaluator:
             )
             cls_iou = float(tp / (tp + fp + fn)) if (tp + fp + fn) > 0 else 0.0
 
-            # Only include classes present in the test ground truth for macro average
             gt_count = int(conf_matrix[c, :].sum())
             if gt_count > 0:
                 ious.append(cls_iou)
@@ -126,10 +141,41 @@ class RUGDEvaluator:
         mean_latency = float(np.mean(latencies_ms)) if latencies_ms else 0.0
         fps = float(1000.0 / mean_latency) if mean_latency > 0 else 0.0
 
+        # Binary Traversability Summary
+        bin_denom = bin_tp + bin_fp + bin_fn
+        bin_iou = float(bin_tp / bin_denom) if bin_denom > 0 else 0.0
+        bin_prec = float(bin_tp / (bin_tp + bin_fp)) if (bin_tp + bin_fp) > 0 else 0.0
+        bin_rec = float(bin_tp / (bin_tp + bin_fn)) if (bin_tp + bin_fn) > 0 else 0.0
+        bin_f1 = (
+            float(2 * bin_prec * bin_rec / (bin_prec + bin_rec))
+            if (bin_prec + bin_rec) > 0
+            else 0.0
+        )
+
         report = {
             "evaluation_split": "test",
             "samples_evaluated": len(test_ds),
             "target_resolution": list(target_size),
+            "multiclass_25_class": {
+                "mean_iou": round(mean_iou, 4),
+                "overall_pixel_accuracy": round(overall_accuracy, 4),
+                "macro_precision": round(mean_precision, 4),
+                "macro_recall": round(mean_recall, 4),
+                "macro_f1": round(mean_f1, 4),
+                "mean_inference_latency_ms": round(mean_latency, 2),
+                "fps": round(fps, 1),
+            },
+            "binary_traversability": {
+                "task": "Binary Traversable Ground (Dirt, Asphalt, Concrete)",
+                "iou": round(bin_iou, 4),
+                "precision": round(bin_prec, 4),
+                "recall": round(bin_rec, 4),
+                "f1_score": round(bin_f1, 4),
+                "tp": bin_tp,
+                "fp": bin_fp,
+                "fn": bin_fn,
+                "tn": bin_tn,
+            },
             "mean_iou": round(mean_iou, 4),
             "overall_pixel_accuracy": round(overall_accuracy, 4),
             "macro_precision": round(mean_precision, 4),
@@ -143,7 +189,7 @@ class RUGDEvaluator:
         }
 
         # Save report
-        out_file = Path(r"C:\SIH26126\outputs\model_test_metrics.json")
+        out_file = MODEL_METRICS_PATH
         out_file.parent.mkdir(parents=True, exist_ok=True)
         with open(out_file, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=4)
@@ -151,7 +197,10 @@ class RUGDEvaluator:
         print(f"\n--- Segmentation Evaluation on Test Split ---")
         print(f"Overall Accuracy:  {report['overall_pixel_accuracy']:.4f}")
         print(f"Mean IoU (mIoU):   {report['mean_iou']:.4f}")
+        print(f"Macro Precision:   {report['macro_precision']:.4f}")
+        print(f"Macro Recall:      {report['macro_recall']:.4f}")
         print(f"Macro F1-Score:    {report['macro_f1']:.4f}")
+        print(f"Binary Path IoU:   {report['binary_traversability']['iou']:.4f}")
         print(f"Mean Latency:      {report['mean_inference_latency_ms']:.2f} ms ({report['fps']} FPS)")
         print(f"Report saved to:   {out_file}")
 

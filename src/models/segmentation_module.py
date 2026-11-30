@@ -18,12 +18,14 @@ from torchvision.models.segmentation import (
     LRASPP_MobileNet_V3_Large_Weights,
 )
 
+from src.config import MODEL_CHECKPOINT_PATH, MODEL_EXPECTED_SHA256
 from src.dataset.rugd_dataset import (
     IMAGENET_MEAN,
     IMAGENET_STD,
     NUM_CLASSES,
     mask_to_color,
 )
+from src.models.model_loader import download_weights_if_missing, verify_checkpoint_integrity
 
 
 def build_segmentation_model(
@@ -68,13 +70,18 @@ def build_segmentation_model(
 
 
 class SegmentationInference:
-    """Handles inference, confidence extraction, and visualization for single images and frames."""
+    """Handles inference, confidence extraction, and visualization for single images and frames.
+
+    Strictly requires trained model weights for production inference. Fails explicitly
+    if weights are missing or corrupt, preventing accidental random-head inference.
+    """
 
     def __init__(
         self,
         model_path: Optional[Union[str, Path]] = None,
         architecture: str = "lraspp",
         device: Optional[str] = None,
+        require_trained_weights: bool = True,
     ):
         if device is None:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -82,19 +89,43 @@ class SegmentationInference:
             self.device = torch.device(device)
 
         self.architecture = architecture
+        self.require_trained_weights = require_trained_weights
         self.model = build_segmentation_model(
             architecture=architecture, num_classes=NUM_CLASSES, pretrained_backbone=True
         )
 
-        if model_path is not None and Path(model_path).exists():
-            state = torch.load(model_path, map_location=self.device)
+        resolved_path = Path(model_path) if model_path is not None else MODEL_CHECKPOINT_PATH
+        self.checkpoint_metadata: Optional[dict] = None
+
+        if require_trained_weights:
+            if not resolved_path.exists():
+                # Attempt secure remote retrieval if configured
+                resolved_path = download_weights_if_missing(resolved_path)
+
+            # Cryptographically verify checkpoint integrity
+            self.checkpoint_metadata = verify_checkpoint_integrity(resolved_path)
+            state = torch.load(resolved_path, map_location=self.device)
             if "model_state_dict" in state:
                 self.model.load_state_dict(state["model_state_dict"])
             else:
                 self.model.load_state_dict(state)
-            print(f"Loaded segmentation weights from: {model_path}")
+            print(
+                f"[SegmentationInference] Loaded verified trained weights from: {resolved_path} "
+                f"(SHA256: {self.checkpoint_metadata['sha256'][:12]}..., Epoch: {self.checkpoint_metadata.get('epoch')})"
+            )
         else:
-            print("Initialized segmentation model with pre-trained backbone.")
+            if resolved_path and resolved_path.exists():
+                state = torch.load(resolved_path, map_location=self.device)
+                if "model_state_dict" in state:
+                    self.model.load_state_dict(state["model_state_dict"])
+                else:
+                    self.model.load_state_dict(state)
+                print(f"[SegmentationInference] Loaded weights from: {resolved_path}")
+            else:
+                print(
+                    "[SegmentationInference] WARNING: Running with untrained, randomly-initialized "
+                    "classifier heads! (Allowed only because require_trained_weights=False)"
+                )
 
         self.model.to(self.device)
         self.model.eval()

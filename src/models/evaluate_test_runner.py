@@ -1,11 +1,10 @@
-"""Evaluates trained segmentation model on the test split."""
-
+from src.config import MODEL_CHECKPOINT_PATH
 from src.models.evaluator import RUGDEvaluator
 
 
 def main():
     evaluator = RUGDEvaluator(
-        model_path=r"C:\SIH26126\outputs\models\best_model.pt",
+        model_path=MODEL_CHECKPOINT_PATH,
         architecture="lraspp",
     )
     # Evaluate on 100 samples from the isolated test split
