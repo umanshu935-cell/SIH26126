@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Compass,
-  Navigation,
   Eye,
   Layers,
   ShieldAlert,
@@ -14,12 +13,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Play,
-  RotateCcw,
   Download,
   Info,
   Sliders,
-  ChevronRight,
-  Maximize2,
   Car
 } from "lucide-react";
 
@@ -80,7 +76,6 @@ export default function Home() {
 
   // Benchmark State
   const [benchmarkData, setBenchmarkData] = useState<BenchmarkMetrics | null>(null);
-  const [isLoadingBenchmark, setIsLoadingBenchmark] = useState(false);
 
   // Fetch initial health, samples, and benchmark
   useEffect(() => {
@@ -112,10 +107,6 @@ export default function Home() {
         }
       } catch (err) {
         console.warn("Initial API fetch error:", err);
-      } finally {
-        if (!cancelled) {
-          setIsLoadingBenchmark(false);
-        }
       }
     };
 
