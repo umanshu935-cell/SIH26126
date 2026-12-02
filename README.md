@@ -215,7 +215,9 @@ Open `http://localhost:3000` in any web browser.
    ```
 
 ### 7.2 Backend Hosting
-The Python FastAPI backend can be containerized or hosted on platforms supporting Python 3.12 with persistent background jobs (e.g. Render, Railway, AWS EC2, or GCP Cloud Run).
+The Python FastAPI backend can be containerized and hosted on platforms supporting Python 3.12 (e.g. Render, Railway, AWS EC2, or GCP Cloud Run).
+- **Render Free Tier Ephemeral Storage Limitation**: On Render's Free web service plan (`plan: free`), the container filesystem is ephemeral. The SQLite job database (`outputs/jobs.db`), uploaded videos (`outputs/uploads/`), and generated video/CSV artifacts (`outputs/jobs/`) do **not** survive container restarts, redeploys, or idle spin-downs. Background video execution is also serialized to one active job at a time (up to 100 frames) to respect the 512 MB RAM ceiling.
+
 Run command:
 ```bash
 uvicorn src.backend.api:app --host 0.0.0.0 --port $PORT

@@ -42,10 +42,10 @@ Develop an RGB-camera-based vision autonomous navigation system capable of under
 
 ### FR-5: Video Processing API
 - FR-5.1: Accept a genuine uploaded video file (MP4, AVI, MOV, MKV) up to 100 MB only — no synthetic generation.
-- FR-5.2: Process video asynchronously in a background thread pool.
-- FR-5.3: Track job progress with a persistent SQLite-backed job store.
+- FR-5.2: Process at most one active video job at a time (`1 <= max_frames <= 100`, rejecting busy concurrent requests with HTTP 429) on free-tier hosting.
+- FR-5.3: Track job progress with SQLite-backed storage (`jobs.db`); durable persistence across restarts requires a persistent disk (Render Free containers use ephemeral storage).
 - FR-5.4: Output an annotated HUD video (MP4) and a frame-by-frame telemetry CSV.
-- FR-5.5: Recover orphaned jobs on server restart.
+- FR-5.5: Recover orphaned `processing` jobs as `failed` on startup when local/persistent storage retains `jobs.db`.
 
 ### FR-6: Benchmark Evaluation
 - FR-6.1: Report binary traversability metrics (IoU, Precision, Recall, F1) separately from 25-class segmentation.

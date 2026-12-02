@@ -1,8 +1,10 @@
-"""Production SQLite-backed Persistent Job Store.
+"""SQLite-backed Job Store for asynchronous video navigation tasks.
 
 Replaces volatile in-memory dictionary storage with atomic, ACID-compliant
-SQLite tracking for background video inference jobs. Survives server restarts,
-recovers orphaned jobs on initialization, and provides automated TTL cleanup.
+SQLite tracking for background video inference jobs. Recovers orphaned jobs on
+initialization and provides automated TTL cleanup when backed by persistent
+storage. On ephemeral container tiers such as Render Free, SQLite job history
+and generated artifacts are reset across container restarts or spin-down.
 """
 
 import json

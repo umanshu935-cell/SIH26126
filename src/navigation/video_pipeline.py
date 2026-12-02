@@ -158,13 +158,17 @@ class VideoNavigationPipeline:
         model_path: Optional[Union[str, Path]] = None,
         architecture: str = "lraspp",
         device: Optional[str] = None,
+        inferencer: Optional[SegmentationInference] = None,
     ):
-        self.inferencer = SegmentationInference(
-            model_path=model_path or MODEL_CHECKPOINT_PATH,
-            architecture=architecture,
-            device=device,
-            require_trained_weights=True,
-        )
+        if inferencer is not None:
+            self.inferencer = inferencer
+        else:
+            self.inferencer = SegmentationInference(
+                model_path=model_path or MODEL_CHECKPOINT_PATH,
+                architecture=architecture,
+                device=device,
+                require_trained_weights=True,
+            )
         self.nav_engine = NavigationEngine()
 
     def process_video_file(

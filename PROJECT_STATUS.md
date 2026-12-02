@@ -80,6 +80,8 @@ Source: `outputs/model_test_metrics.json` (sequences: `creek`, `park-1`, `trail-
 | Concrete Sequence Sparsity in Val | Concrete (Class 23) achieves only 0.97% IoU in validation because it represents only 0.07% (63k px) of the validation split. When present in volume in the test split (2.67M px / 76.8% of traversable ground), the model achieves **82.97% IoU and 91.60% recall**, confirming concrete features are properly learned. |
 | CPU-Only Host & No Cloud CLIs | Host has no CUDA GPU (`CUDA: False`, 6 CPU threads) and no `vercel`/`render`/`docker`/`gh` CLIs or cloud credentials installed; remote deployment commands must be executed from an authenticated environment. |
 | No Genuine Recorded Video Fixture in Repo | Live video end-to-end tests skip when `GENUINE_TEST_VIDEO_PATH` is unset (synthetic video generation is strictly prohibited). |
+| Ephemeral Job Storage on Render Free | On Render's Free tier (`plan: free`), container disk is ephemeral with no persistent volume: SQLite job records (`outputs/jobs.db`), uploads, and generated video/CSV files (`outputs/jobs/`) do not persist across container restarts, redeploys, or idle spin-down. |
+| Single-Job Free-Tier Video Concurrency | Concurrent video submissions while another video job is active or queued are rejected with HTTP 429, and jobs are capped at 1–100 frames on Render Free (512 MB RAM). |
 | 2D Image-Space Navigation Only | No metric depth, LiDAR, GPS, or physical vehicle actuation. Operates in 2D camera coordinates. |
 
 ---

@@ -20,6 +20,8 @@ PROCESSED_LABELS_DIR: Path = PROCESSED_DIR / "labels"
 PROCESSED_MANIFEST_PATH: Path = PROCESSED_DIR / "rugd_processed_manifest.csv"
 SPLIT_MANIFEST_PATH: Path = Path(os.environ.get("RUGD_MANIFEST_PATH", PROJECT_ROOT / "manifests" / "rugd_split_manifest.csv"))
 DATASET_CONFIG_PATH: Path = PROJECT_ROOT / "configs" / "rugd_dataset_config.json"
+SAMPLES_DIR: Path = Path(os.environ.get("SAMPLES_DIR", PROJECT_ROOT / "samples"))
+SAMPLES_MANIFEST_PATH: Path = SAMPLES_DIR / "samples_manifest.json"
 
 # Outputs & Storage
 OUTPUTS_DIR: Path = Path(os.environ.get("OUTPUTS_DIR", PROJECT_ROOT / "outputs"))

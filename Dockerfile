@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 # Copy backend source, config metadata, and evaluation JSONs (no raw datasets or weights)
 COPY src/ /app/src/
 COPY configs/ /app/configs/
+COPY samples/ /app/samples/
 COPY outputs/baseline_val_metrics.json /app/outputs/baseline_val_metrics.json
 COPY outputs/model_val_binary_metrics.json /app/outputs/model_val_binary_metrics.json
 COPY outputs/model_test_metrics.json /app/outputs/model_test_metrics.json

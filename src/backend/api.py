@@ -4,7 +4,7 @@ Production-grade, secure, portable backend providing:
 - Health and hardware status with cryptographic model weight verification
 - Authentic RUGD sample inspection with path-traversal protection
 - Real-time image inference generating 6 visual telemetry layers
-- Persistent SQLite-backed asynchronous video processing
+- SQLite-backed asynchronous video job tracking (in-container; ephemeral on Render Free restarts)
 - Structured apples-to-apples binary traversability & 25-class benchmark reports
 - Decoupled 4-tier traversability policies
 """
@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -23,10 +24,11 @@ import cv2
 import numpy as np
 import pandas as pd
 import psutil
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from src.backend.job_store import JobStore
 from src.config import (
@@ -46,6 +48,8 @@ from src.config import (
     OUTPUTS_DIR,
     PROCESSED_MANIFEST_PATH,
     PROJECT_ROOT,
+    SAMPLES_DIR,
+    SAMPLES_MANIFEST_PATH,
     SPLIT_MANIFEST_PATH,
     UPLOADS_DIR,
 )
@@ -79,18 +83,19 @@ app.add_middleware(
 # Mount ONLY public job artifacts directory (never expose models, DBs, or raw outputs)
 app.mount("/static/jobs", StaticFiles(directory=str(JOBS_DIR)), name="static_jobs")
 
-# Global Inference, Navigation Engine, and Persistent Job Store
+# Global Inference, Job Store, and Free-Tier Concurrency Guards
 inferencer: Optional[SegmentationInference] = None
-nav_engine: Optional[NavigationEngine] = None
 traversability_policy = TraversabilityPolicy()
 job_store = JobStore()
-thread_pool = ThreadPoolExecutor(max_workers=2)
+thread_pool = ThreadPoolExecutor(max_workers=1)
+_video_job_lock = threading.Lock()
+_video_job_active: bool = False
 
 
 @app.on_event("startup")
 def startup_event():
-    """Initializes vision inferencer, navigation state engine, and verifies weights."""
-    global inferencer, nav_engine
+    """Initializes vision inferencer and cryptographically verifies trained weights."""
+    global inferencer
     print("[API Startup] Initializing Vision & Navigation engines...")
 
     try:
@@ -104,13 +109,26 @@ def startup_event():
         print(f"[API Startup] WARNING: Trained weights could not be loaded: {e}")
         inferencer = None
 
-    nav_engine = NavigationEngine()
     print("[API Startup] Ready to serve navigation requests.")
 
 
 def _get_allowed_sample_paths() -> set[Path]:
-    """Loads resolved image paths explicitly approved in the RUGD manifests."""
+    """Loads resolved image paths explicitly approved in bundled samples or RUGD manifests."""
     allowed: set[Path] = set()
+
+    # 1. Bundled authentic sample images
+    if SAMPLES_MANIFEST_PATH.exists():
+        try:
+            with open(SAMPLES_MANIFEST_PATH, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            for item in items:
+                fn = item.get("filename")
+                if fn:
+                    allowed.add((SAMPLES_DIR / fn).resolve())
+        except Exception as e:
+            print(f"[Sample Security] Failed reading bundled samples manifest: {e}")
+
+    # 2. Host datasets split and processed manifests (if present locally)
     for manifest_path in (PROCESSED_MANIFEST_PATH, SPLIT_MANIFEST_PATH):
         if manifest_path.exists():
             try:
@@ -136,30 +154,36 @@ def encode_image_base64(bgr_img: np.ndarray, format: str = ".jpg") -> str:
 
 
 @app.get("/api/v1/health")
-def get_health():
+def get_health(response: Response):
     """Returns system health, hardware statistics, and cryptographic model integrity."""
     vm = psutil.virtual_memory()
+
+    is_model_available = inferencer is not None and inferencer.checkpoint_metadata is not None
 
     model_info: Dict[str, Any] = {
         "architecture": "LRASPP MobileNetV3-Large",
         "num_classes": NUM_CLASSES,
-        "weights_loaded": inferencer is not None and inferencer.checkpoint_metadata is not None,
+        "weights_loaded": is_model_available,
         "weights_path": str(MODEL_CHECKPOINT_PATH),
     }
 
-    if inferencer and inferencer.checkpoint_metadata:
+    if is_model_available and inferencer.checkpoint_metadata:
         model_info["sha256"] = inferencer.checkpoint_metadata.get("sha256")
         model_info["integrity_verified"] = inferencer.checkpoint_metadata.get("integrity_verified", True)
         model_info["epoch"] = inferencer.checkpoint_metadata.get("epoch")
         model_info["val_miou"] = inferencer.checkpoint_metadata.get("val_miou")
         model_info["size_mb"] = inferencer.checkpoint_metadata.get("size_mb")
+        response.status_code = status.HTTP_200_OK
+        system_status = "online"
     else:
         model_info["sha256"] = None
         model_info["integrity_verified"] = False
         model_info["error"] = "Trained model checkpoint unavailable or failed integrity check."
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        system_status = "degraded"
 
     return {
-        "status": "online",
+        "status": system_status,
         "timestamp": time.time(),
         "service": "SIH26126 RGB Navigation System",
         "hardware": {
@@ -176,38 +200,61 @@ def get_health():
 @app.get("/api/v1/samples")
 def get_sample_images():
     """Returns a curated list of authentic RUGD test and validation images with security validation."""
-    if not PROCESSED_MANIFEST_PATH.exists():
-        # Fall back to portable dataset config metadata
-        if DATASET_CONFIG_PATH.exists():
-            with open(DATASET_CONFIG_PATH, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            return {
-                "samples": [],
-                "dataset_config": cfg.get("provenance", {}),
-                "notice": "Manifest not found on current host; upload image or configure RUGD_PROCESSED_ROOT.",
-            }
-        return {"samples": []}
-
-    try:
-        df = pd.read_csv(PROCESSED_MANIFEST_PATH)
-        samples = []
-        for seq in ["creek", "park-1", "trail-7", "trail-13", "park-8", "trail-5"]:
-            seq_df = df[df["sequence"] == seq]
-            if len(seq_df) > 0:
-                row = seq_df.iloc[len(seq_df) // 2]
-                raw_path = str(row["image_path"])
-                # Only include if file actually exists on this filesystem
-                if Path(raw_path).exists():
+    # 1. First priority: Bundled authentic sample images (guaranteed in container and local deployment)
+    if SAMPLES_MANIFEST_PATH.exists():
+        try:
+            with open(SAMPLES_MANIFEST_PATH, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            samples = []
+            for item in items:
+                img_p = (SAMPLES_DIR / item["filename"]).resolve()
+                if img_p.is_file():
                     samples.append({
-                        "sample_id": f"{seq}_{Path(raw_path).stem}",
-                        "sequence": str(row["sequence"]),
-                        "split": str(row["split"]),
-                        "image_path": raw_path,
-                        "description": f"Authentic RUGD {row['sequence']} sequence ({row['split']} split)",
+                        "sample_id": item["sample_id"],
+                        "sequence": item["sequence"],
+                        "split": item["split"],
+                        "image_path": str(img_p),
+                        "description": item["description"],
                     })
-        return {"samples": samples}
-    except Exception as e:
-        return {"samples": [], "error": str(e)}
+            if samples:
+                return {"samples": samples}
+        except Exception as e:
+            print(f"[Samples API] Error loading bundled samples manifest: {e}")
+
+    # 2. Fallback to host processed manifest if available
+    if PROCESSED_MANIFEST_PATH.exists():
+        try:
+            df = pd.read_csv(PROCESSED_MANIFEST_PATH)
+            samples = []
+            for seq in ["creek", "park-1", "trail-7", "trail-13", "park-8", "trail-5"]:
+                seq_df = df[df["sequence"] == seq]
+                if len(seq_df) > 0:
+                    row = seq_df.iloc[len(seq_df) // 2]
+                    raw_path = str(row["image_path"])
+                    if Path(raw_path).exists():
+                        samples.append({
+                            "sample_id": f"{seq}_{Path(raw_path).stem}",
+                            "sequence": str(row["sequence"]),
+                            "split": str(row["split"]),
+                            "image_path": raw_path,
+                            "description": f"Authentic RUGD {row['sequence']} sequence ({row['split']} split)",
+                        })
+            if samples:
+                return {"samples": samples}
+        except Exception as e:
+            return {"samples": [], "error": str(e)}
+
+    # 3. Fallback to dataset config metadata
+    if DATASET_CONFIG_PATH.exists():
+        with open(DATASET_CONFIG_PATH, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        return {
+            "samples": [],
+            "dataset_config": cfg.get("provenance", {}),
+            "notice": "Manifest not found on current host; upload image or configure RUGD_PROCESSED_ROOT.",
+        }
+
+    return {"samples": []}
 
 
 @app.post("/api/v1/jobs/image")
@@ -216,14 +263,15 @@ async def process_image_job(
     sample_path: Optional[str] = Form(None),
 ):
     """Processes an authentic image and returns 6 visual telemetry layers and navigation directives."""
-    global inferencer, nav_engine
+    global inferencer
     if inferencer is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Trained AI model is unavailable or failed integrity verification.",
         )
-    if nav_engine is None:
-        nav_engine = NavigationEngine()
+
+    # Fresh NavigationEngine per still image so requests never inherit prior temporal smoothing
+    request_nav_engine = NavigationEngine()
 
     img_bgr: Optional[np.ndarray] = None
     source_name = "unknown"
@@ -289,14 +337,14 @@ async def process_image_job(
             detail="Could not decode image content. Verify image is not corrupted.",
         )
 
-    # 3. Neural Network Semantic Inference
+    # 3. Neural Network Semantic Inference (thread-safe via inferencer._predict_lock)
     t0 = time.perf_counter()
-    pred_mask, conf_map = inferencer.predict(img_bgr, target_size=(288, 384))
+    pred_mask, conf_map = await run_in_threadpool(inferencer.predict, img_bgr, (288, 384))
     seg_time_ms = (time.perf_counter() - t0) * 1000.0
 
-    # 4. Navigation & Ray-Casting Engine
+    # 4. Navigation & Ray-Casting Engine (stateless per still image)
     t1 = time.perf_counter()
-    nav_result = nav_engine.process_frame(pred_mask, confidence_map=conf_map)
+    nav_result = request_nav_engine.process_frame(pred_mask, confidence_map=conf_map)
     nav_time_ms = (time.perf_counter() - t1) * 1000.0
 
     total_latency_ms = seg_time_ms + nav_time_ms
@@ -373,6 +421,13 @@ async def process_image_job(
     }
 
 
+def _release_video_slot() -> None:
+    """Releases the single-job concurrency guard after video processing ends or fails to enqueue."""
+    global _video_job_active
+    with _video_job_lock:
+        _video_job_active = False
+
+
 def _run_video_job(
     job_id: str,
     in_path: str,
@@ -380,9 +435,12 @@ def _run_video_job(
     out_log_path: str,
     max_frames: Optional[int],
 ):
-    """Background execution worker for video inference with persistent SQLite updates."""
+    """Background execution worker for video inference with SQLite progress updates."""
     try:
-        pipeline = VideoNavigationPipeline(model_path=MODEL_CHECKPOINT_PATH)
+        if inferencer is None:
+            raise RuntimeError("Trained AI model inferencer is unavailable.")
+        # Re-use global inferencer to eliminate duplicate model weights in memory
+        pipeline = VideoNavigationPipeline(inferencer=inferencer)
 
         def progress_cb(cur: int, total: int, fps: float):
             job_store.update_progress(job_id, cur, total, fps, status="processing")
@@ -405,18 +463,29 @@ def _run_video_job(
 
     except Exception as e:
         job_store.mark_failed(job_id, str(e))
+    finally:
+        _release_video_slot()
 
 
 @app.post("/api/v1/jobs/video")
 async def create_video_job(
     file: UploadFile = File(...),
-    max_frames: Optional[int] = Form(150),
+    max_frames: Optional[int] = Form(100),
 ):
     """Submits an authentic video file for asynchronous background navigation processing."""
+    global _video_job_active
+
     if inferencer is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Trained AI model weights are unavailable or failed integrity check.",
+        )
+
+    resolved_max_frames = 100 if max_frames is None else max_frames
+    if resolved_max_frames < 1 or resolved_max_frames > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="max_frames must be between 1 and 100 on the Free deployment tier.",
         )
 
     if not file or not file.filename:
@@ -432,47 +501,66 @@ async def create_video_job(
             detail=f"Unsupported video format '{ext}'. Allowed: {sorted(list(ALLOWED_VIDEO_EXTENSIONS))}",
         )
 
-    job_id = str(uuid.uuid4())
-    job_dir = JOBS_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
+    with _video_job_lock:
+        if _video_job_active:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Another video job is already active on this free-tier instance. Please wait for completion before submitting another.",
+            )
+        _video_job_active = True
 
-    clean_filename = Path(file.filename).name
-    in_video_path = job_dir / f"input_{clean_filename}"
+    submitted = False
+    try:
+        job_id = str(uuid.uuid4())
+        job_dir = JOBS_DIR / job_id
+        job_dir.mkdir(parents=True, exist_ok=True)
 
-    # Stream upload to disk with size validation
-    total_bytes = 0
-    max_bytes = MAX_VIDEO_SIZE_MB * 1024 * 1024
-    with open(in_video_path, "wb") as f_out:
-        while chunk := await file.read(1024 * 1024):
-            total_bytes += len(chunk)
-            if total_bytes > max_bytes:
-                in_video_path.unlink(missing_ok=True)
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=f"Video size exceeds limit of {MAX_VIDEO_SIZE_MB} MB.",
-                )
-            f_out.write(chunk)
+        clean_filename = Path(file.filename).name
+        in_video_path = job_dir / f"input_{clean_filename}"
 
-    out_video_path = job_dir / "annotated_video.mp4"
-    out_log_path = job_dir / "navigation_log.csv"
+        # Stream upload to disk with size validation
+        total_bytes = 0
+        max_bytes = MAX_VIDEO_SIZE_MB * 1024 * 1024
+        oversize = False
+        with open(in_video_path, "wb") as f_out:
+            while chunk := await file.read(1024 * 1024):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    oversize = True
+                    break
+                f_out.write(chunk)
 
-    # Register in persistent SQLite JobStore
-    job_store.create_job(
-        job_id=job_id,
-        job_type="video_navigation",
-        total_frames=max_frames or 0,
-        metadata={"filename": clean_filename, "size_bytes": total_bytes},
-    )
+        if oversize:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Video size exceeds limit of {MAX_VIDEO_SIZE_MB} MB.",
+            )
 
-    # Submit worker to background thread pool
-    thread_pool.submit(
-        _run_video_job,
-        job_id,
-        str(in_video_path),
-        str(out_video_path),
-        str(out_log_path),
-        max_frames,
-    )
+        out_video_path = job_dir / "annotated_video.mp4"
+        out_log_path = job_dir / "navigation_log.csv"
+
+        # Register in SQLite JobStore (ephemeral across Render Free container restarts)
+        job_store.create_job(
+            job_id=job_id,
+            job_type="video_navigation",
+            total_frames=resolved_max_frames,
+            metadata={"filename": clean_filename, "size_bytes": total_bytes},
+        )
+
+        # Submit worker to single-worker background thread pool
+        thread_pool.submit(
+            _run_video_job,
+            job_id,
+            str(in_video_path),
+            str(out_video_path),
+            str(out_log_path),
+            resolved_max_frames,
+        )
+        submitted = True
+    finally:
+        if not submitted:
+            _release_video_slot()
 
     return {
         "job_id": job_id,
@@ -483,7 +571,7 @@ async def create_video_job(
 
 @app.get("/api/v1/jobs/{job_id}")
 def get_job_status(job_id: str):
-    """Returns persistent job status, progress coordinates, and downloadable asset URLs."""
+    """Returns job status, progress coordinates, and downloadable asset URLs."""
     job = job_store.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job ID '{job_id}' not found.")

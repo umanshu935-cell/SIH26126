@@ -1,0 +1,44 @@
+[
+  {
+    "sample_id": "creek_creek_02091",
+    "sequence": "creek",
+    "split": "test",
+    "filename": "creek_02091.png",
+    "description": "Authentic RUGD creek sequence (test split)"
+  },
+  {
+    "sample_id": "park-1_park-1_01566",
+    "sequence": "park-1",
+    "split": "test",
+    "filename": "park-1_01566.png",
+    "description": "Authentic RUGD park-1 sequence (test split)"
+  },
+  {
+    "sample_id": "trail-7_trail-7_00721",
+    "sequence": "trail-7",
+    "split": "test",
+    "filename": "trail-7_00721.png",
+    "description": "Authentic RUGD trail-7 sequence (test split)"
+  },
+  {
+    "sample_id": "trail-13_trail-13_00431",
+    "sequence": "trail-13",
+    "split": "test",
+    "filename": "trail-13_00431.png",
+    "description": "Authentic RUGD trail-13 sequence (test split)"
+  },
+  {
+    "sample_id": "park-8_park-8_00891",
+    "sequence": "park-8",
+    "split": "val",
+    "filename": "park-8_00891.png",
+    "description": "Authentic RUGD park-8 sequence (val split)"
+  },
+  {
+    "sample_id": "trail-5_trail-5_00941",
+    "sequence": "trail-5",
+    "split": "val",
+    "filename": "trail-5_00941.png",
+    "description": "Authentic RUGD trail-5 sequence (val split)"
+  }
+]

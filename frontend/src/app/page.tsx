@@ -35,12 +35,14 @@ const MAX_IMAGE_SIZE_MB = 15;
 const MAX_VIDEO_SIZE_MB = 100;
 
 interface SystemHealth {
+  status?: string;
   hardware?: {
     cpu_cores?: number;
   };
   model?: {
     weights_loaded?: boolean;
     integrity_verified?: boolean;
+    error?: string;
   };
 }
 
@@ -55,6 +57,9 @@ type LayerKey =
 export default function Home() {
   const [activeTab, setActiveTab] = useState<"image" | "video" | "benchmark" | "policy">("image");
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null);
+  const [healthCheckState, setHealthCheckState] = useState<"checking" | "online" | "degraded" | "offline">(
+    IS_API_CONFIGURED ? "checking" : "offline"
+  );
   const [samples, setSamples] = useState<SampleImage[]>([]);
 
   // Image Analysis State
@@ -92,8 +97,17 @@ export default function Home() {
 
         if (cancelled) return;
 
-        if (healthRes?.ok) {
-          setSystemHealth(await healthRes.json());
+        if (healthRes && (healthRes.ok || healthRes.status === 503)) {
+          const healthJson: SystemHealth = await healthRes.json();
+          setSystemHealth(healthJson);
+          if (healthRes.ok && healthJson.status === "online" && healthJson.model?.weights_loaded) {
+            setHealthCheckState("online");
+          } else {
+            setHealthCheckState("degraded");
+          }
+        } else {
+          setSystemHealth(null);
+          setHealthCheckState("offline");
         }
         if (samplesRes?.ok) {
           const data = await samplesRes.json();
@@ -107,6 +121,9 @@ export default function Home() {
         }
       } catch (err) {
         console.warn("Initial API fetch error:", err);
+        if (!cancelled) {
+          setHealthCheckState("offline");
+        }
       }
     };
 
@@ -304,13 +321,57 @@ export default function Home() {
             <span className="text-white font-bold">{systemHealth?.hardware?.cpu_cores ?? "—"}</span>
           </div>
           <div className="flex items-center gap-2 bg-neutral-800/80 px-3 py-1.5 rounded-lg border border-neutral-700">
-            <Layers className="w-3.5 h-3.5 text-emerald-400" />
+            <Layers className={`w-3.5 h-3.5 ${healthCheckState === "degraded" ? "text-amber-400" : healthCheckState === "offline" ? "text-red-400" : "text-emerald-400"}`} />
             <span className="text-neutral-400">Model:</span>
-            <span className="text-emerald-300 font-bold">LRASPP-MobileNetV3</span>
+            <span className={`font-bold ${healthCheckState === "degraded" ? "text-amber-300" : healthCheckState === "offline" ? "text-red-300" : "text-emerald-300"}`}>
+              {healthCheckState === "degraded"
+                ? "Unavailable"
+                : healthCheckState === "offline"
+                ? "Unreachable"
+                : "LRASPP-MobileNetV3"}
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 bg-neutral-800/80 px-3 py-1.5 rounded-lg border border-neutral-700">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-            <span className="text-neutral-300">Live API</span>
+          <div
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
+              healthCheckState === "online"
+                ? "bg-emerald-500/10 border-emerald-500/30"
+                : healthCheckState === "degraded"
+                ? "bg-amber-500/10 border-amber-500/30"
+                : healthCheckState === "offline"
+                ? "bg-red-500/10 border-red-500/30"
+                : "bg-neutral-800/80 border-neutral-700"
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                healthCheckState === "online"
+                  ? "bg-emerald-400 animate-ping"
+                  : healthCheckState === "degraded"
+                  ? "bg-amber-400"
+                  : healthCheckState === "offline"
+                  ? "bg-red-400"
+                  : "bg-neutral-400 animate-pulse"
+              }`}
+            ></span>
+            <span
+              className={
+                healthCheckState === "online"
+                  ? "text-emerald-300"
+                  : healthCheckState === "degraded"
+                  ? "text-amber-300"
+                  : healthCheckState === "offline"
+                  ? "text-red-300"
+                  : "text-neutral-300"
+              }
+            >
+              {healthCheckState === "online"
+                ? "Live API (Model Verified)"
+                : healthCheckState === "degraded"
+                ? "API Degraded (Model Offline)"
+                : healthCheckState === "offline"
+                ? "API Offline"
+                : "Checking API..."}
+            </span>
           </div>
         </div>
       </header>
@@ -376,6 +437,17 @@ export default function Home() {
             </div>
           </div>
         )}
+        {IS_API_CONFIGURED && healthCheckState === "degraded" && (
+          <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/40 rounded-xl text-xs text-amber-300 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-amber-200 mb-1">Backend Degraded: Trained Model Unavailable</div>
+              <div>
+                {systemHealth?.model?.error || "The inference server is reachable, but trained model weights failed loading or SHA256 verification."}
+              </div>
+            </div>
+          </div>
+        )}
         {/* ================= TAB 1: LIVE IMAGE ANALYSIS ================= */}
         {activeTab === "image" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -435,7 +507,12 @@ export default function Home() {
               {/* Action Button */}
               <button
                 onClick={runImageAnalysis}
-                disabled={isAnalyzingImage || (!selectedSample && !uploadedFile)}
+                disabled={
+                  isAnalyzingImage ||
+                  (!selectedSample && !uploadedFile) ||
+                  healthCheckState === "degraded" ||
+                  healthCheckState === "offline"
+                }
                 className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 {isAnalyzingImage ? (
@@ -601,7 +678,7 @@ export default function Home() {
                       {imageResult.latency_ms} ms
                     </div>
                     <div className="text-[10px] text-neutral-400 font-mono mt-0.5">
-                      {imageResult.fps} FPS (12 Cores)
+                      {imageResult.fps} FPS ({systemHealth?.hardware?.cpu_cores ?? "—"} Cores)
                     </div>
                   </div>
                 </div>
@@ -657,9 +734,18 @@ export default function Home() {
                 <Video className="w-5 h-5 text-emerald-400" />
                 Authentic Off-Road Video Stream Processing
               </h3>
-              <p className="text-xs text-neutral-400 mb-5">
+              <p className="text-xs text-neutral-400 mb-4">
                 Upload a genuine outdoor video file recorded with an RGB camera. The pipeline extracts sequential frames, performs 25-class segmentation, computes temporal corridor smoothing, tracks bottlenecks, and exports an annotated HUD MP4 video with frame-by-frame telemetry logs.
               </p>
+
+              {/* Render Free Tier Resource Guard Notice */}
+              <div className="mb-5 p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200/90 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-amber-300">Render Free Tier Resource Guard (512 MB RAM & Ephemeral Disk):</span>{" "}
+                  Video jobs reuse the loaded model, allow only <strong>one active job at a time</strong> (HTTP 429 when busy), and are strictly capped at <strong>1–100 frames</strong> to prevent OOM termination. Generated video/CSV artifacts use ephemeral container storage and do not persist across Render Free restarts or idle spin-downs.
+                </div>
+              </div>
 
               {/* File Upload — genuine video required */}
               <div className="mb-5 p-4 border border-dashed border-neutral-700 rounded-xl bg-neutral-950/50">
@@ -703,16 +789,16 @@ export default function Home() {
               {/* Slider for Frame Count */}
               <div className="mb-6">
                 <div className="flex justify-between text-xs mb-2">
-                  <span className="text-neutral-400">Frame Limit:</span>
+                  <span className="text-neutral-400">Frame Limit (Free Tier Max: 100):</span>
                   <span className="font-mono text-emerald-400 font-bold">{maxFrames} frames</span>
                 </div>
                 <input
                   type="range"
-                  min="30"
-                  max="200"
+                  min="10"
+                  max="100"
                   step="10"
                   value={maxFrames}
-                  onChange={(e) => setMaxFrames(Number(e.target.value))}
+                  onChange={(e) => setMaxFrames(Math.min(100, Number(e.target.value)))}
                   className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
                 />
               </div>
@@ -720,7 +806,12 @@ export default function Home() {
               {/* Start Button */}
               <button
                 onClick={startVideoJob}
-                disabled={isProcessingVideo || !videoFile}
+                disabled={
+                  isProcessingVideo ||
+                  !videoFile ||
+                  healthCheckState === "degraded" ||
+                  healthCheckState === "offline"
+                }
                 className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer transition-all"
               >
                 {isProcessingVideo ? (

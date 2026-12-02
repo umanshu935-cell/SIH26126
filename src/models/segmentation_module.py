@@ -6,6 +6,7 @@ and visualization utilities.
 """
 
 from pathlib import Path
+import threading
 from typing import Optional, Tuple, Union
 
 import cv2
@@ -90,6 +91,7 @@ class SegmentationInference:
 
         self.architecture = architecture
         self.require_trained_weights = require_trained_weights
+        self._predict_lock = threading.Lock()
         self.model = build_segmentation_model(
             architecture=architecture, num_classes=NUM_CLASSES, pretrained_backbone=True
         )
@@ -161,14 +163,15 @@ class SegmentationInference:
             torch.from_numpy(norm).permute(2, 0, 1).unsqueeze(0).float().to(self.device)
         )
 
-        with torch.no_grad():
-            output = self.model(tensor)
-            logits = output["out"] if isinstance(output, dict) else output
-            probs = torch.softmax(logits, dim=1)
-            conf_tensor, preds_tensor = torch.max(probs, dim=1)
+        with self._predict_lock:
+            with torch.no_grad():
+                output = self.model(tensor)
+                logits = output["out"] if isinstance(output, dict) else output
+                probs = torch.softmax(logits, dim=1)
+                conf_tensor, preds_tensor = torch.max(probs, dim=1)
 
-            pred_mask = preds_tensor.squeeze(0).cpu().numpy().astype(np.uint8)
-            conf_map = conf_tensor.squeeze(0).cpu().numpy().astype(np.float32)
+                pred_mask = preds_tensor.squeeze(0).cpu().numpy().astype(np.uint8)
+                conf_map = conf_tensor.squeeze(0).cpu().numpy().astype(np.float32)
 
         # Upscale back to original resolution if downscaled
         if pred_mask.shape != (orig_h, orig_w):
