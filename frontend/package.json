@@ -23,6 +23,6 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
-    "vercel": "^68.0.0"
+    "vercel": "^69.10.0"
   }
 }
