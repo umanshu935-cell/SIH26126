@@ -8,7 +8,7 @@ on:
 
 jobs:
   backend-tests:
-    name: Python Backend Tests
+    name: Python Backend Unit Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,8 +21,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run core pytest suite
-        run: pytest tests/ --ignore=tests/test_browser_ui.py -v
+      - name: Run portable unit tests (no local dataset/weights required)
+        run: |
+          pytest tests/test_navigation.py tests/test_live_video_job.py tests/test_dataset.py tests/test_model.py \
+            -k "not test_dataset_splits_and_sample and not test_segmentation_inference_outputs and not test_segmentation_visuals" \
+            -v
 
   frontend-check:
     name: Next.js Frontend Lint & Build
