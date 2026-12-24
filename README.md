@@ -181,7 +181,11 @@ cp .env.example .env
 ### 6.2 Run Automated Tests
 
 ```bash
-# Core unit, model, navigation, and FastAPI integration tests
+# Portable unit tests (no local RUGD dataset or checkpoint required)
+pytest tests/test_navigation.py tests/test_live_video_job.py tests/test_dataset.py tests/test_model.py \
+  -k "not test_dataset_splits_and_sample and not test_segmentation_inference_outputs and not test_segmentation_visuals" -v
+
+# Full backend & API suite (requires outputs/models/best_model.pt or MODEL_WEIGHTS_URL, and processed RUGD manifest)
 pytest tests/ --ignore=tests/test_browser_ui.py -v
 ```
 
