@@ -3,11 +3,20 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-green.svg)](https://fastapi.tiangolo.com)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4-black.svg)](https://nextjs.org/)
-[![RUGD Citation: IROS 2019](https://img.shields.io/badge/Dataset-RUGD%20(IROS%202019)-yellow.svg)](#8-dataset-provenance--terms)
+[![RUGD Citation: IROS 2019](https://img.shields.io/badge/Dataset-RUGD%20(IROS%202019)-yellow.svg)](#9-dataset-provenance--licensing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-An end-to-end, production-grade autonomous vision navigation and environment understanding system developed for the Smart India Hackathon problem statement **SIH26126**.
+An end-to-end, laptop-based autonomous vision navigation and environment understanding software system developed for the Smart India Hackathon problem statement **SIH26126**.
 
-The system analyzes genuine outdoor imagery and recorded off-road video streams to classify terrain, perform 25-class pixel-level semantic segmentation, detect obstacles, map traversability costs, compute collision-free navigation corridors via radial ray-casting, estimate visual waypoints and steering angles, and render real-time telemetry HUDs.
+> [!NOTE]
+> **Scope & Credibility Statement:** This is a **laptop CPU software application** that analyzes genuine **monocular RGB** outdoor imagery and recorded video from the **RUGD** dataset. It computes traversability, free-space corridors, and steering waypoints strictly in **2D image camera coordinates `(u, v)`** — it is **not** a physical vehicle controller and does **not** use LiDAR, GPS, depth cameras, or synthetic/simulated frames.
+
+### Quick Summary
+
+- **Problem**: Unstructured off-road terrain lacks lane markings, making naive color-thresholding fail under grass shadows and foliage (`17.47%` binary IoU).
+- **Solution**: 25-class semantic segmentation (**LRASPP MobileNetV3-Large**, PyTorch) paired with a 4-tier traversability cost engine, polar ray-casting free-space detector, temporal safety state machine, **FastAPI** backend, and **Next.js 16** telemetry dashboard.
+- **Verified Results**: Improves validation binary traversable-ground IoU from **`17.47%`** (HSV baseline) to **`86.94%`** (`tau = 0.60`, F1 `93.02%`), and achieves **`64.56%`** binary path IoU / **`28.37%`** 25-class mIoU on the isolated 1,924-image RUGD test split at **`11.6 FPS`** (`85.86 ms`) on laptop CPU.
+- **Live Frontend**: [sih-26126-taupe.vercel.app](https://sih-26126-taupe.vercel.app)
 
 ---
 
@@ -125,112 +134,111 @@ Evaluated on the **complete isolated test split (1,924 images from `creek`, `par
 
 ```
 SIH26126/
-├── manifests/
-│   └── rugd_split_manifest.csv       # 7,436 authentic image-annotation pairs
-├── processed\
-│   ├── labels\                       # Single-channel uint8 class masks [0..24]
-│   │   ├── train\                    # 4,779 training masks
-│   │   ├── val\                      # 733 validation masks
-│   │   └── test\                     # 1,924 test masks
-│   └── rugd_processed_manifest.csv
-├── outputs\
+├── .github/
+│   ├── workflows/ci.yml              # GitHub Actions CI (pytest + Next.js lint/build)
+│   └── dependabot.yml                # Automated pip, npm, and Actions updates
+├── configs/                          # RUGD dataset taxonomy & config
+├── outputs/
 │   ├── baseline_val_metrics.json     # HSV baseline empirical evaluation
+│   ├── model_val_binary_metrics.json # Validation binary traversability metrics
 │   ├── model_test_metrics.json       # 25-class test split evaluation
 │   ├── hsv_config.json               # Tuned HSV bounds & ROI
-│   └── models\
-│       ├── best_model.pt             # Trained LRASPP checkpoint
-│       └── training_history.json
-├── src\
-│   ├── dataset\
-│   │   └── rugd_dataset.py           # PyTorch Dataset & color conversion
-│   ├── baseline\
-│   │   ├── hsv_baseline.py           # Configurable HSV baseline detector
-│   │   └── evaluate_baseline.py      # Automated validation evaluator
-│   ├── models\
-│   │   ├── segmentation_module.py    # LRASPP / DeepLabV3+ builder & inference
-│   │   ├── trainer.py                # Sequence-split training loop & checkpointing
-│   │   └── evaluator.py              # Confusion matrix & test evaluation
-│   ├── navigation\
-│   │   ├── traversability.py         # 4-tier cost mapping & obstacle extraction
-│   │   ├── corridor_detector.py      # Polar ray-casting free space detector
-│   │   ├── navigation_engine.py      # Waypoints, steering & state machine
-│   │   └── video_pipeline.py         # Video processor & HUD overlay renderer
-│   └── backend\
-│       └── api.py                    # FastAPI REST API & background worker
-├── frontend\                         # Next.js 16 App Router Dashboard
-│   ├── src\
-│   │   ├── app\page.tsx              # Interactive HUD & multi-tab dashboard
-│   │   └── types\navigation.ts       # TypeScript definitions
-│   └── vercel.json                   # Vercel deployment config
-└── tests\
-    ├── test_dataset.py               # Dataset & color roundtrip tests
-    ├── test_baseline.py              # Baseline detection & ROI tests
-    ├── test_model.py                 # Segmentation forward pass tests
-    ├── test_navigation.py            # Corridor & state machine tests
-    └── test_api.py                   # FastAPI endpoint integration tests
+│   └── models/training_history.json  # Training loss/metric log (.pt weights hosted externally)
+├── samples/                          # Sample RUGD frames & manifest
+├── src/
+│   ├── dataset/rugd_dataset.py       # PyTorch Dataset & color conversion
+│   ├── baseline/                     # HSV baseline detector & evaluator
+│   ├── models/                       # LRASPP builder, trainer, evaluator, SHA256 loader
+│   ├── navigation/                   # Traversability, ray-casting, waypoints, video HUD
+│   └── backend/                      # FastAPI REST API & SQLite job store
+├── frontend/                         # Next.js 16 App Router Dashboard
+└── tests/                            # Unit, navigation, model, and API integration tests
 ```
 
 ---
 
-## 6. Local Execution Guide
+## 6. Local Installation & Execution Guide
 
-### 6.1 Run Automated Tests
-```powershell
-cd C:\SIH26126
-.\.venv\Scripts\python.exe -m pytest tests/ -v
-```
-All 23 unit and integration tests pass cleanly (run from project root).
+### 6.1 Backend Setup (Python 3.12)
 
-### 6.2 Start FastAPI Backend Server
-```powershell
-cd C:\SIH26126
-.\.venv\Scripts\python.exe -m uvicorn src.backend.api:app --host 127.0.0.1 --port 8000 --reload
-```
-API documentation is accessible at `http://127.0.0.1:8000/docs`.
+```bash
+# Clone the repository
+git clone https://github.com/umanshu935-cell/SIH26126.git
+cd SIH26126
 
-### 6.3 Start Next.js Frontend Dashboard
-```powershell
-cd C:\SIH26126\frontend
-npm.cmd run dev
+# Create and activate virtual environment (Linux/macOS)
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Or on Windows PowerShell:
+# python -m venv .venv
+# .\.venv\Scripts\Activate.ps1
+
+pip install -r requirements.txt
+cp .env.example .env
 ```
-Open `http://localhost:3000` in any web browser.
+
+### 6.2 Run Automated Tests
+
+```bash
+# Core unit, model, navigation, and FastAPI integration tests
+pytest tests/ --ignore=tests/test_browser_ui.py -v
+```
+
+> **Optional Browser E2E Tests**: `tests/test_browser_ui.py` uses Playwright (`pip install playwright && playwright install`) against a running backend + frontend server.
+
+### 6.3 Start FastAPI Backend & Next.js Frontend
+
+```bash
+# Terminal 1: FastAPI Backend (docs at http://127.0.0.1:8000/docs)
+uvicorn src.backend.api:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2: Next.js Frontend Dashboard (http://localhost:3000)
+cd frontend
+npm install
+npm run dev
+```
 
 ---
 
-## 7. Production Deployment (Vercel & Python Backend)
+## 7. Production Deployment (Vercel & Docker Backend)
 
 ### 7.1 Frontend Deployment to Vercel
-1. Authenticate with Vercel:
-   ```powershell
-   cd C:\SIH26126\frontend
-   .\node_modules\.bin\vercel.cmd login
-   ```
-2. Deploy production build:
-   ```powershell
-   .\node_modules\.bin\vercel.cmd deploy --prod --yes
-   ```
-3. Set the production backend URL environment variable:
-   ```powershell
-   .\node_modules\.bin\vercel.cmd env add NEXT_PUBLIC_API_URL production
-   ```
+1. Set `NEXT_PUBLIC_API_URL` in Vercel Environment Variables to your deployed backend HTTPS URL.
+2. Deploy `frontend/` via `vercel deploy --prod`.
 
 ### 7.2 Backend Hosting
-The Python FastAPI backend can be containerized and hosted on platforms supporting Python 3.12 (e.g. Render, Railway, AWS EC2, or GCP Cloud Run).
-- **Render Free Tier Ephemeral Storage Limitation**: On Render's Free web service plan (`plan: free`), the container filesystem is ephemeral. The SQLite job database (`outputs/jobs.db`), uploaded videos (`outputs/uploads/`), and generated video/CSV artifacts (`outputs/jobs/`) do **not** survive container restarts, redeploys, or idle spin-downs. Background video execution is also serialized to one active job at a time (up to 100 frames) to respect the 512 MB RAM ceiling.
+The Python FastAPI backend is containerized via `Dockerfile` (Python 3.12-slim + OpenCV/FFmpeg system libs) and configured in `render.yaml`:
+- Required environment variables: `PROJECT_ROOT=/app`, `MODEL_WEIGHTS_URL`, `MODEL_EXPECTED_SHA256`, `TRAVERSABILITY_PROB_THRESHOLD=0.60`, and `CORS_ORIGINS`.
+- **Render Free Tier Ephemeral Storage Limitation**: On Render's Free plan (`plan: free`), the container filesystem is ephemeral (`outputs/jobs.db`, `outputs/uploads/`, and `outputs/jobs/` do not survive restarts/redeploys), and background video processing is serialized to 1 active job (up to 100 frames) to fit within 512 MB RAM.
 
-Run command:
 ```bash
 uvicorn src.backend.api:app --host 0.0.0.0 --port $PORT
 ```
 
 ---
 
-## 8. Dataset Provenance & Licensing
+## 8. Limitations & Future Improvements
 
-The **RUGD (Rural Unstructured Ground Driving)** dataset was collected and published by Wigness et al.:
+### Current Limitations
+- **25-Class Generalization Gap**: Validation mIoU (`35.86%`) drops to `28.37%` on unseen test sequences (`creek`, `park-1`, `trail-7`, `trail-13`), and binary path IoU drops from `86.94%` to `64.56%` under unseen lighting and terrain conditions.
+- **CPU Inference Speed**: LRASPP MobileNetV3-Large runs at `85.86 ms` (`11.6 FPS`) on laptop CPU, compared to `2.06 ms` (`485.0 FPS`) for the HSV baseline.
+- **2D Image-Space Navigation Only**: Corridors and waypoints operate strictly in pixel coordinates `(u, v)` with no metric depth estimation, GPS localization, or physical vehicle actuation.
+- **Free-Tier Hosting Constraints**: Ephemeral job storage and 100-frame video cap on Render Free Tier.
+
+### Planned Improvements
+- Extended multi-epoch GPU fine-tuning and evaluation of lightweight segmentation backbones (selecting strictly on `val`).
+- Modularizing `frontend/src/app/page.tsx` and `src/backend/api.py` into smaller feature components and FastAPI routers.
+- Adding genuine recorded outdoor video verification via `GENUINE_TEST_VIDEO_PATH` in `tests/test_live_video_job.py`.
+
+---
+
+## 9. Dataset Provenance & Licensing
+
+- **Code License**: Original project source code is licensed under the [MIT License](LICENSE).
+- **Dataset Provenance**: The **RUGD (Rural Unstructured Ground Driving)** dataset was collected and published by Wigness et al.:
 
 > M. Wigness, S. Eum, J. G. Rogers, D. Han, and H. Kwon, "A RUGD Dataset for Autonomous Navigation and Visual Perception in Unstructured Outdoor Environments," in *Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)*, 2019.
 
-- **Access**: The dataset is made available by the original authors for research purposes. Refer to the [official RUGD project page](http://rugd.vision) for current access terms and any redistribution restrictions.
-- **Usage in this project**: Used strictly for academic research and evaluation under terms consistent with the original publication. No claim is made as to any specific license permitting redistribution.
-- **Redistribution Policy**: Raw bulk dataset archives are **never** bundled or redistributed. Only model outputs and anonymised evaluation metrics are included in the repository and production deployment.
+- **Access**: Refer to the [official RUGD project page](http://rugd.vision) for current access terms and redistribution restrictions.
+- **Redistribution Policy**: Raw bulk dataset archives are **never** bundled or redistributed in this repository. Only model outputs and anonymised evaluation metrics are included.
